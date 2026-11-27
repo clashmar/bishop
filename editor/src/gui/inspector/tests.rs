@@ -518,3 +518,23 @@ fn inspector_collapse_action_only_collapses_active_room_pane() {
         .all(|module| module.expansion_state() == Some(false)));
     assert_eq!(inspector.world.navigation.expansion_state(), Some(true));
 }
+
+#[test]
+fn occluder_inspector_when_registered_then_exposes_component_controls() {
+    use engine_core::ecs::Occluder;
+    use engine_core::ecs::inspector::factory::MODULES;
+
+    let mut ecs = Ecs::default();
+    let entity = ecs
+        .create_entity()
+        .with(Occluder::default())
+        .finish();
+    let entries = MODULES
+        .iter()
+        .filter(|entry| entry.type_name == Occluder::TYPE_NAME)
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 1);
+    let module = (entries[0].factory)();
+    assert!(module.visible(&ecs, entity));
+}
