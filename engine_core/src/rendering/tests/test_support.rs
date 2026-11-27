@@ -47,3 +47,29 @@ pub(crate) fn make_vertical_spillover_fixture(
 
     (world, ecs, entity, RoomId(1))
 }
+
+/// Builds a render-visibility context for a room in a test world.
+pub(crate) fn room_visibility_context<'a>(
+    world: &'a World,
+    room_id: RoomId,
+) -> crate::rendering::RoomVisibilityContext<'a> {
+    let Some(room) = world.get_room(room_id) else {
+        panic!("test fixture is missing room {room_id:?}");
+    };
+    crate::rendering::RoomVisibilityContext {
+        world,
+        room,
+        grid_size: 16.0,
+    }
+}
+
+/// Builds a default render state for the requested room layer.
+pub(crate) fn render_state(
+    current_layer: crate::worlds::RoomLayer,
+) -> crate::rendering::RoomRenderState {
+    crate::rendering::RoomRenderState {
+        current_layer,
+        viewpoint_position: None,
+        show_all_back_bounds: false,
+    }
+}

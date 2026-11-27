@@ -149,3 +149,24 @@ pub fn update_entity_position(ecs: &mut Ecs, entity: Entity, new_pos: Vec2) {
         update_entity_position(ecs, child, child_new_pos);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transform_ron_round_trip_preserves_z() {
+        let ron = ron::to_string(&Transform {
+            visible: true,
+            position: Vec2::new(12.0, 34.0),
+            pivot: Pivot::BottomCenter,
+            z: 7,
+        })
+        .unwrap();
+
+        let restored: Transform = ron::from_str(&ron).unwrap();
+
+        assert_eq!(Transform::default().z, 0);
+        assert_eq!(restored.z, 7);
+    }
+}

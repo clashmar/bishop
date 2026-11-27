@@ -575,8 +575,20 @@ fn room_ambient_params(darkness: f32, color: Color, exposure: f32) -> AmbientPas
 }
 
 #[cfg(test)]
-#[path = "tests/render_room_tests.rs"]
-mod render_room_tests;
+#[path = "tests/lighting_tests.rs"]
+mod lighting_tests;
+#[cfg(test)]
+#[path = "tests/layer_collection_tests.rs"]
+mod layer_collection_tests;
+#[cfg(test)]
+#[path = "tests/layer_visibility_tests.rs"]
+mod layer_visibility_tests;
+#[cfg(test)]
+#[path = "tests/room_composition_tests.rs"]
+mod room_composition_tests;
+#[cfg(test)]
+#[path = "tests/cross_room_visibility_tests.rs"]
+mod cross_room_visibility_tests;
 #[cfg(test)]
 #[path = "tests/particle_render_tests.rs"]
 mod particle_render_tests;
