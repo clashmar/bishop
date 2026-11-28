@@ -1,4 +1,5 @@
 pub mod world_audio_source_module;
+pub mod world_grid_module;
 pub mod world_name_module;
 pub mod world_navigation_module;
 pub mod world_overview_properties;
@@ -20,6 +21,7 @@ use crate::editor_global::push_command;
 use crate::gui::gui_constants;
 use crate::shared::scene_ui::inspector::InspectorContent;
 use crate::shared::scene_ui::inspector::{InspectorContext, InspectorOutput};
+use world_grid_module::WorldGridModule;
 use world_name_module::WorldNameModule;
 use world_navigation_module::WorldNavigationModule;
 
@@ -40,6 +42,7 @@ impl WorldProperties {
                 Box::new(CollapsiblePropertyModule::new(
                     world_settings_module::WorldSettingsModule::new(),
                 )),
+                Box::new(CollapsiblePropertyModule::new(WorldGridModule::new())),
                 Box::new(CollapsiblePropertyModule::new(
                     world_physics_module::WorldPhysicsModule::new(),
                 )),
@@ -249,10 +252,11 @@ mod tests {
         assert_eq!(world_editor.name.title(), "World Name");
         let world_editor_titles = module_titles(&world_editor.modules);
         assert!(world_editor_titles.contains(&"General Settings".to_owned()));
+        assert!(world_editor_titles.contains(&"Grid".to_owned()));
         assert!(world_editor_titles.contains(&"Physics".to_owned()));
         assert!(world_editor_titles.contains(&"Script".to_owned()));
         assert!(world_editor_titles.contains(&"Audio".to_owned()));
-        assert_eq!(world_editor.modules.len(), 5);
+        assert_eq!(world_editor.modules.len(), 6);
         assert!(!world_editor_titles.contains(&"World Visual".to_owned()));
         assert_eq!(world_editor.navigation.title(), "Navigation");
     }
