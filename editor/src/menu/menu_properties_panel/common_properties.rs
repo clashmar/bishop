@@ -225,18 +225,7 @@ impl MenuEditor {
                     && (matches!(commit_x, InputCommit::Previewing | InputCommit::Committed)
                         || matches!(commit_y, InputCommit::Previewing | InputCommit::Committed))
                 {
-                    let ti = self.current_template_index;
-                    let ei = self.primary_selected_index();
-                    if let (Some(ti), Some(ei)) = (ti, ei) {
-                        if let Some(element) = self
-                            .templates
-                            .get(ti)
-                            .and_then(|t| t.elements.get(ei).cloned())
-                        {
-                            self.drag_original_element = Some(element);
-                            self.drag_original_indices = Some((ti, ei));
-                        }
-                    }
+                    self.capture_element_update_snapshot();
                 }
 
                 if matches!(commit_x, InputCommit::Previewing)
@@ -338,18 +327,7 @@ impl MenuEditor {
                     && (matches!(commit_w, InputCommit::Previewing | InputCommit::Committed)
                         || matches!(commit_h, InputCommit::Previewing | InputCommit::Committed))
                 {
-                    let ti = self.current_template_index;
-                    let ei = self.primary_selected_index();
-                    if let (Some(ti), Some(ei)) = (ti, ei) {
-                        if let Some(element) = self
-                            .templates
-                            .get(ti)
-                            .and_then(|t| t.elements.get(ei).cloned())
-                        {
-                            self.drag_original_element = Some(element);
-                            self.drag_original_indices = Some((ti, ei));
-                        }
-                    }
+                    self.capture_element_update_snapshot();
                 }
 
                 if matches!(commit_w, InputCommit::Previewing)
