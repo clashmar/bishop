@@ -1,5 +1,6 @@
-use crate::commands::room::{CreateRoomCmd, DeleteRoomsCmd};
+use crate::commands::room::{CreateRoomCmd, DeleteRoomsCmd, MoveRoomsCmd};
 use crate::editor_global::{push_command, push_toast};
+use crate::world::coord::round_to_grid;
 use crate::world::world_editor::WorldEditor;
 use bishop::prelude::*;
 use engine_core::constants::lighting;
@@ -16,7 +17,29 @@ impl WorldEditor {
         push_command(Box::new(DeleteRoomsCmd::new(world_id, vec![room_id])));
     }
 
-    /// Helper used by the UI when the user finishes a drag‑to‑place.
+    /// Moves selected rooms by a grid-snapped world-space delta.
+    pub fn move_rooms(&mut self, game: &mut Game, room_ids: Vec<RoomId>, delta: Vec2) {
+        let Some(world_id) = game.current_world_id else {
+            return;
+        };
+        let Some(world) = game.get_world(world_id) else {
+            return;
+        };
+        let grid_size = world.grid_size;
+        if grid_size <= 0.0 {
+            return;
+        }
+        let delta = Vec2::new(
+            round_to_grid(delta.x, grid_size),
+            round_to_grid(delta.y, grid_size),
+        );
+        if !MoveRoomsCmd::can_move(world, &room_ids, delta) {
+            return;
+        }
+        push_command(Box::new(MoveRoomsCmd::new(world_id, room_ids, delta)));
+    }
+
+    /// Helper used by the UI when the user finishes a drag-to-place.
     /// Places a room in the current world.
     pub fn place_room_from_drag(
         &mut self,
