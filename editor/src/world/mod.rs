@@ -4,4 +4,4 @@ pub mod world_editor;
 mod drawing;
 mod room_selection;
 mod world_editor_actions;
-pub(crate) use world_editor_actions::resolve_world_name;
+pub(crate) use world_editor_actions::{rebuild_room_adjacency, resolve_world_name};

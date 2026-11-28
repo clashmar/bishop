@@ -9,7 +9,7 @@ use bishop::prelude::*;
 use engine_core::ui::{measure_text};
 use ::widgets::constants::layout;
 
-use crate::commands::room::EditRoomTagsCmd;
+use crate::commands::room::{EditRoomTagsCmd, RenameRoomCmd};
 use crate::editor_global::push_command;
 use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
@@ -129,6 +129,7 @@ impl InspectorContent for RoomProperties {
         };
 
         let original_tags = room.tags.clone();
+        let original_name = room.name.clone();
         let mut edited_room = room;
         let mut y = rect.y + 10.0;
         for module in &mut self.modules {
@@ -149,14 +150,22 @@ impl InspectorContent for RoomProperties {
         }
 
         let tags_changed = original_tags != edited_room.tags;
+        let name_changed = original_name != edited_room.name;
 
         if let Some(room) = game_ctx
             .world
             .as_deref_mut()
             .and_then(|world| world.current_room_mut())
         {
-            room.name = edited_room.name.clone();
             copy_ambient_preview(room, &edited_room);
+        }
+
+        if name_changed {
+            push_command(Box::new(RenameRoomCmd::new(
+                world_id,
+                edited_room.id,
+                edited_room.name.clone(),
+            )));
         }
 
         if tags_changed {

@@ -180,11 +180,10 @@ impl WorldEditor {
                     !self.intersects_existing_room(rooms, top_left, size, grid_size);
 
                 if should_create {
-                    // Create the room and get its id back.
-                    let new_id = self.place_room_from_drag(game, top_left, size, grid_size);
+                    self.place_room_from_drag(game, top_left, size, grid_size);
                     self.reset_placing();
                     self.reset();
-                    return Some(new_id);
+                    return None;
                 }
                 // Overlap – just abort placement.
                 self.reset_placing();
