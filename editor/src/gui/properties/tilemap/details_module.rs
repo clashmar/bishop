@@ -9,7 +9,7 @@ use engine_core::ecs::component_registry::{
 use engine_core::ecs::inspector::factory::{MODULES, ModuleFactoryEntry, module_title};
 use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::ecs::inspector::module::InspectorModule;
-use engine_core::ecs::{Ecs, Entity, SpriteId};
+use engine_core::ecs::{Ecs, Entity, SpriteId, TilePlacement};
 use engine_core::game::GameCtxMut;
 use engine_core::storage::assets_folder;
 use engine_core::tiles::{
@@ -234,7 +234,11 @@ impl TileDefinitionComponentEditor {
         game_ctx: &mut GameCtxMut,
     ) {
         self.temp_ecs = Ecs::default();
-        self.temp_entity = self.temp_ecs.create_entity().finish();
+        self.temp_entity = self
+            .temp_ecs
+            .create_entity()
+            .with(TilePlacement::default())
+            .finish();
         self.pending_before = None;
         self.awaiting_apply = None;
         self.synced_tile_id = Some(tile_id);

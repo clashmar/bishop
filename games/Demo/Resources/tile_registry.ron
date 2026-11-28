@@ -2,7 +2,12 @@
     definitions: {
         (1): (
             sprite_id: (10),
-            components: [],
+            components: [
+                (
+                    type_name: "Occluder",
+                    ron: "(\n    source: tile_cell,\n    layer_scope: owning_layer,\n)",
+                ),
+            ],
         ),
     },
     next_tile_def_id: 2,

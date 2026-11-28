@@ -2,6 +2,7 @@ use super::*;
 use bishop::prelude::vec2;
 use crate::gui::inspector::collider_module::edit::{clear_collider_edit, toggle_collider_edit};
 use crate::gui::inspector::interactable_module::edit::{clear_interactable_edit, toggle_interactable_edit};
+use crate::gui::inspector::occluder_module::edit::{clear_occluder_edit, toggle_occluder_edit};
 use crate::prefab::prefab_editor::PREFAB_EDITOR_GRID_SIZE;
 
 #[test]
@@ -124,6 +125,95 @@ fn prefab_collider_handle_click_starts_handle_drag() {
     assert!(editor.try_begin_active_bounds_drag(&ecs, mouse_world));
     assert!(editor.drag_state.collider_drag.dragging);
     assert!(!editor.drag_state.dragging);
+}
+
+#[test]
+fn prefab_occluder_handle_click_starts_geometry_drag() {
+    let mut editor = PrefabEditor::new(
+        PrefabId(1),
+        "Prefab".to_string(),
+        StagedPrefabState::Empty,
+        PrefabRoomSyncState {
+            staged_prefab: StagedPrefabState::Empty,
+            linked_instance_snapshots: Vec::new(),
+        },
+    );
+    let mut ecs = Ecs::default();
+    let entity = ecs
+        .create_entity()
+        .with(Transform {
+            pivot: Pivot::TopLeft,
+            ..Default::default()
+        })
+        .with(Occluder {
+            source: OccluderSource::Geometry {
+                shape: Shape2D::Aabb {
+                    width: 16.0,
+                    height: 16.0,
+                },
+                offset: Vec2::ZERO,
+            },
+            ..Default::default()
+        })
+        .finish();
+    editor.set_selected_entity(Some(entity));
+    clear_occluder_edit(entity);
+    assert!(toggle_occluder_edit(entity));
+
+    let handle = crate::room::shape_geometry_edit::compute_handles(
+        Vec2::ZERO,
+        Pivot::TopLeft,
+        crate::room::occluder_drag::geometry_data(
+            ecs.get::<Occluder>(entity).unwrap().source,
+        )
+        .unwrap(),
+        PREFAB_EDITOR_GRID_SIZE,
+    )
+    .last()
+    .unwrap()
+    .rect;
+    let mouse_world = vec2(handle.x + handle.w * 0.5, handle.y + handle.h * 0.5);
+
+    assert!(editor.try_begin_active_bounds_drag(&ecs, mouse_world));
+    assert!(editor.drag_state.occluder_drag.dragging);
+    assert!(!editor.drag_state.dragging);
+}
+
+#[test]
+fn prefab_occluder_nudge_moves_geometry_offset() {
+    let mut editor = PrefabEditor::new(
+        PrefabId(1),
+        "Prefab".to_string(),
+        StagedPrefabState::Empty,
+        PrefabRoomSyncState {
+            staged_prefab: StagedPrefabState::Empty,
+            linked_instance_snapshots: Vec::new(),
+        },
+    );
+    let mut ecs = Ecs::default();
+    let entity = ecs
+        .create_entity()
+        .with(Transform::default())
+        .with(Occluder {
+            source: OccluderSource::Geometry {
+                shape: Shape2D::Aabb {
+                    width: 16.0,
+                    height: 16.0,
+                },
+                offset: Vec2::ZERO,
+            },
+            ..Default::default()
+        })
+        .finish();
+    editor.set_selected_entity(Some(entity));
+    clear_occluder_edit(entity);
+    assert!(toggle_occluder_edit(entity));
+
+    assert!(editor.try_nudge_active_bounds(&mut ecs, vec2(1.0, -2.0)).is_some());
+    let OccluderSource::Geometry { offset, .. } = ecs.get::<Occluder>(entity).unwrap().source else {
+        panic!("geometry source should remain selected");
+    };
+    assert_eq!(offset, vec2(1.0, -2.0));
 }
 
 #[test]

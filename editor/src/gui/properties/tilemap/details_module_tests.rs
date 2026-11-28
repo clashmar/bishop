@@ -1,5 +1,9 @@
 use super::*;
 use crate::shared::scene_ui::inspector::test_utils::FakeInspectorModule;
+use engine_core::ecs::{
+    Occluder, OccluderSource, PointLightLayerScope, Solid, SpriteId, TilePlacement,
+};
+use engine_core::tiles::tile_definition_component_snapshot;
 
 #[test]
 fn inspector_nested_details_report_first_expanded_component_bounds() {
@@ -52,5 +56,35 @@ fn collapse_all_collapses_nested_component_modules() {
     assert_eq!(
         details.component_editor.modules[1].expansion_state(),
         None
+    );
+}
+
+#[test]
+fn tile_details_when_component_snapshot_changes_then_preserves_tile_cell_occluder() {
+    let occluder = Occluder {
+        source: OccluderSource::TileCell,
+        layer_scope: PointLightLayerScope::AllVisibleLayers,
+    };
+    let mut editor = TileDefinitionComponentEditor::new();
+    editor.temp_entity = editor
+        .temp_ecs
+        .create_entity()
+        .with(TilePlacement::default())
+        .with(Solid(true))
+        .with(occluder)
+        .finish();
+    let definition = TileDef {
+        sprite_id: SpriteId(5),
+        components: Vec::new(),
+    };
+
+    let captured = editor.capture_temp_definition(definition.sprite_id);
+    let expected_occluder = tile_definition_component_snapshot(occluder);
+
+    assert!(captured.components.contains(&expected_occluder));
+    assert!(
+        captured
+            .components
+            .contains(&tile_definition_component_snapshot(Solid(true)))
     );
 }

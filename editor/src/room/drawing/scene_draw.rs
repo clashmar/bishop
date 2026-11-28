@@ -13,6 +13,7 @@ use crate::canvas::grid;
 use crate::canvas::grid_shader::GridRenderer;
 use crate::room::drawing::scene_overlays::{
     draw_editor_collider,
+    draw_editor_occluder,
     draw_entity_interaction_guides,
     draw_entity_interaction_guides_in_room,
     draw_entity_placeholders,
@@ -208,6 +209,7 @@ impl RoomEditor {
             if let Some(selected_entity) = self.single_selected_entity() {
                 if !ecs.has::<Global>(selected_entity) {
                     draw_editor_collider(ctx, ecs, selected_entity, grid_size);
+                    draw_editor_occluder(ctx, ecs, selected_entity, grid_size);
                 }
             }
 

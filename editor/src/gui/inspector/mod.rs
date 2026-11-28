@@ -1,6 +1,8 @@
 mod action_strip;
+pub(crate) mod edit_mode;
 mod aseprite_slice_import;
 mod scrollable_pane;
+mod shape_fields;
 pub mod animation_module;
 pub mod audio_source_module;
 pub mod collider_module;

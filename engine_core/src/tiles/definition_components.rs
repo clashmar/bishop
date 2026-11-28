@@ -2,7 +2,10 @@ use std::collections::HashSet;
 
 use crate::ecs::capture::{ComponentSnapshot, capture_entity};
 use crate::ecs::component_registry::{COMPONENTS, component_has_dependents};
-use crate::ecs::{Animation, Cover, CurrentFrame, Ecs, Entity, Script, Solid, TilePlacement};
+use crate::ecs::{
+    Animation, Cover, CurrentFrame, Ecs, Entity, Occluder, OccluderSource, Script, Solid,
+    TilePlacement,
+};
 use crate::game::GameCtxMut;
 use crate::tiles::TileDefId;
 
@@ -12,6 +15,7 @@ pub const TILE_DEFINITION_COMPONENT_TYPES: &[&str] = &[
     Animation::TYPE_NAME,
     Script::TYPE_NAME,
     Cover::TYPE_NAME,
+    Occluder::TYPE_NAME,
 ];
 
 /// Returns true when `type_name` is authored directly on tile definitions.
@@ -44,6 +48,12 @@ pub fn add_tile_definition_component_by_type_name(
     };
 
     (reg.factory)(ctx.ecs(), entity);
+
+    if type_name == Occluder::TYPE_NAME {
+        if let Some(occluder) = ctx.ecs().get_mut::<Occluder>(entity) {
+            occluder.source = OccluderSource::TileCell;
+        }
+    }
 
     if !(reg.has)(ctx.ecs(), entity) {
         return;
@@ -235,17 +245,47 @@ fn dependency_closure(type_names: &[&str]) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ecs::{Name, SpriteId};
+    use crate::ecs::{
+        Name, Occluder, OccluderSource, PointLightLayerScope, SpriteId,
+    };
     use crate::game::Game;
     use crate::tiles::{TileDef, tile_definition_component_snapshot};
     use crate::worlds::RoomId;
 
     #[test]
+    fn tile_definition_occluder_when_added_then_defaults_to_tile_cell_source() {
+        assert!(tile_definition_component_allowed(Occluder::TYPE_NAME));
+
+        let mut game = Game::default();
+        let entity = game.ecs.create_entity().finish();
+        {
+            let mut ctx = game.ctx_mut();
+            add_tile_definition_component_by_type_name(
+                &mut ctx,
+                entity,
+                Occluder::TYPE_NAME,
+            );
+        }
+
+        assert!(game.ecs.get::<Occluder>(entity).is_some_and(|occluder| {
+            occluder.source == OccluderSource::TileCell
+                && occluder.layer_scope == PointLightLayerScope::OwningLayer
+        }));
+    }
+
+    #[test]
     fn tile_definition_reflow_when_definition_changes_then_linked_placements_refresh_definition_owned_components() {
         let mut game = Game::default();
+        let occluder = Occluder {
+            source: OccluderSource::TileCell,
+            layer_scope: PointLightLayerScope::AllVisibleLayers,
+        };
         let tile_id = game.tile_registry.insert(TileDef {
             sprite_id: SpriteId(1),
-            components: vec![tile_definition_component_snapshot(Solid(true))],
+            components: vec![
+                tile_definition_component_snapshot(Solid(true)),
+                tile_definition_component_snapshot(occluder),
+            ],
         });
         let entity = game
             .ecs
@@ -259,6 +299,7 @@ mod tests {
             apply_tile_definition_to_entity(&mut ctx, entity, tile_id);
         }
         assert!(game.ecs.get::<Solid>(entity).is_some_and(|solid| solid.0));
+        assert_eq!(game.ecs.get::<Occluder>(entity), Some(&occluder));
 
         game.tile_registry.replace(
             tile_id,
@@ -273,6 +314,7 @@ mod tests {
         }
 
         assert!(!game.ecs.has::<Solid>(entity));
+        assert!(!game.ecs.has::<Occluder>(entity));
     }
 
     #[test]

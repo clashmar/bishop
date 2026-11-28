@@ -195,3 +195,60 @@ fn tile_definition_commands_when_updated_then_registry_uses_new_values() {
         );
     });
 }
+
+#[test]
+fn tile_definition_commands_when_updated_then_undo_and_redo_preserve_tile_occluder() {
+    let _ctx = setup_editor("tile_definition_occluder_update_cmd");
+    enter_room_mode();
+
+    let occluder = Occluder {
+        source: OccluderSource::TileCell,
+        layer_scope: PointLightLayerScope::AllVisibleLayers,
+    };
+    let expected_occluder = tile_definition_component_snapshot(occluder);
+    let (tile_id, before, after) = with_editor(|editor| {
+        let tile_id = editor.game.tile_registry.insert(TileDef {
+            sprite_id: SpriteId(2),
+            components: Vec::new(),
+        });
+        let Some(before) = editor.game.tile_registry.get(tile_id).cloned() else {
+            panic!("tile definition should exist before update");
+        };
+        let after = TileDef {
+            sprite_id: SpriteId(9),
+            components: vec![expected_occluder],
+        };
+        (tile_id, before, after)
+    });
+
+    push_command(Box::new(UpdateTileDefinitionCmd::new(
+        tile_id,
+        before,
+        after.clone(),
+    )));
+    apply_pending_commands();
+    with_editor(|editor| {
+        let Some(definition) = editor.game.tile_registry.get(tile_id) else {
+            panic!("updated tile definition should exist");
+        };
+        assert_eq!(definition.components, after.components);
+    });
+
+    request_undo();
+    apply_pending_commands();
+    with_editor(|editor| {
+        let Some(definition) = editor.game.tile_registry.get(tile_id) else {
+            panic!("undone tile definition should exist");
+        };
+        assert!(definition.components.is_empty());
+    });
+
+    request_redo();
+    apply_pending_commands();
+    with_editor(|editor| {
+        let Some(definition) = editor.game.tile_registry.get(tile_id) else {
+            panic!("redone tile definition should exist");
+        };
+        assert_eq!(definition.components, after.components);
+    });
+}

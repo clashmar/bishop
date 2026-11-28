@@ -922,6 +922,211 @@
             },
         ),
         (
+            type_name: "Occluder",
+            data: {
+                (273): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (274): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (275): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (276): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (277): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (278): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (279): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (280): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (281): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (282): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (283): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (284): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (285): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (286): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (287): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (288): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (289): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (290): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (291): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (292): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (293): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (294): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (295): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (296): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (297): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (298): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (299): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (300): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (301): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (302): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (303): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (304): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (305): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (306): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (307): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (308): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (309): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (310): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (311): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (312): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (313): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (314): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (315): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (316): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (317): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (318): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (319): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (320): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (321): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+                (322): (
+                    source: tile_cell,
+                    layer_scope: owning_layer,
+                ),
+            },
+        ),
+        (
             type_name: "Parent",
             data: {
                 (339): ((338)),

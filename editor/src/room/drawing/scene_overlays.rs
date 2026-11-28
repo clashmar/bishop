@@ -6,7 +6,7 @@ use engine_core::constants::world as world_constants;
 use engine_core::ecs::*;
 use engine_core::physics::collider_system::collider_data_for_entity;
 use engine_core::rendering::{
-    draw_collider, outline_thickness, pivot_adjusted_position, resolve_visual_entity,
+    draw_collider, draw_shape2d, outline_thickness, pivot_adjusted_position, resolve_visual_entity,
     ENTITY_OUTLINE_SCALE,
 };
 use engine_core::theme::with_theme;
@@ -16,11 +16,14 @@ use crate::app::control::camera_controller::EditorCameraController;
 use crate::editor_assets::assets::{camera_icon, entity_icon, entry_icon, exit_icon, portal_icon};
 use crate::gui::inspector::collider_module::collider_edit_target;
 use crate::gui::inspector::collider_module::edit::{compute_handles, is_collider_edit_active_for};
+use crate::gui::inspector::occluder_module::edit::is_occluder_edit_active_for;
 use crate::gui::inspector::interactable_module::edit::{
     compute_handles as compute_interactable_handles,
     is_interactable_edit_active_for,
 };
 use crate::room::bounds_edit::draw_handles;
+use crate::room::occluder_drag::geometry_data;
+use crate::room::shape_geometry_edit::compute_handles as compute_shape_handles;
 use crate::room::prefab_preview::{build_prefab_preview, PrefabPreviewVisual};
 use crate::room::room_editor::*;
 use crate::room::selection::{entity_selection_rect, snap_room_drag_position};
@@ -234,6 +237,46 @@ pub fn draw_editor_collider(ctx: &mut WgpuContext, ecs: &Ecs, entity: Entity, gr
         let target = collider_edit_target(visual_entity);
         let handle_data = collider.effective_data_for_target(&target);
         let handles = compute_handles(transform.position, transform.pivot, &handle_data, grid_size);
+        draw_handles(ctx, &handles);
+    }
+}
+
+/// Draw the outline and direct-edit handles of authored occluder geometry.
+pub fn draw_editor_occluder(ctx: &mut WgpuContext, ecs: &Ecs, entity: Entity, grid_size: f32) {
+    let Some(occluder) = ecs.get_store::<Occluder>().get(entity).copied() else {
+        return;
+    };
+    let Some(geometry) = geometry_data(occluder.source) else {
+        return;
+    };
+    let Some(transform) = ecs.get_store::<Transform>().get(entity) else {
+        return;
+    };
+
+    let edit_active = is_occluder_edit_active_for(entity);
+    let color = if edit_active {
+        Color::new(0.0, 1.0, 1.0, 0.8)
+    } else {
+        Color::new(1.0, 0.55, 0.1, 0.8)
+    };
+    let thickness = outline_thickness(grid_size) * ENTITY_OUTLINE_SCALE;
+    draw_shape2d(
+        ctx,
+        transform.position,
+        geometry.shape,
+        geometry.offset,
+        transform.pivot,
+        color,
+        thickness,
+    );
+
+    if edit_active {
+        let handles = compute_shape_handles(
+            transform.position,
+            transform.pivot,
+            geometry,
+            grid_size,
+        );
         draw_handles(ctx, &handles);
     }
 }

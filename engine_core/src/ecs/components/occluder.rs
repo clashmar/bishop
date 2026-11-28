@@ -1,4 +1,5 @@
 use crate::ecs::components::point_light::PointLightLayerScope;
+use crate::ecs::components::shape::Shape2D;
 use bishop::types::Vec2;
 use ecs_component::ecs_component;
 use serde::{Deserialize, Serialize};
@@ -36,27 +37,12 @@ impl Occluder {
             return Err(OccluderValidationError::NonFiniteOffset);
         }
 
-        match shape {
-            OccluderShape::Box { width, height }
-                if is_positive_finite(width) && is_positive_finite(height) =>
-            {
-                Ok(())
-            }
-            OccluderShape::Circle { radius } if is_positive_finite(radius) => Ok(()),
-            OccluderShape::Capsule { radius, height }
-                if is_positive_finite(radius) && is_positive_finite(height) =>
-            {
-                Ok(())
-            }
-            OccluderShape::Box { .. }
-            | OccluderShape::Circle { .. }
-            | OccluderShape::Capsule { .. } => Err(OccluderValidationError::InvalidDimensions),
+        if shape.has_positive_finite_dimensions() {
+            Ok(())
+        } else {
+            Err(OccluderValidationError::InvalidDimensions)
         }
     }
-}
-
-fn is_positive_finite(value: f32) -> bool {
-    value.is_finite() && value > 0.0
 }
 
 /// Identifies an invalid authored occluder geometry field.
@@ -80,31 +66,6 @@ impl std::fmt::Display for OccluderValidationError {
 
 impl std::error::Error for OccluderValidationError {}
 
-/// Selects a primitive silhouette for independent occluder geometry.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OccluderShape {
-    /// Axis-aligned box dimensions in entity-local pixels.
-    Box {
-        /// Horizontal extent of the box.
-        width: f32,
-        /// Vertical extent of the box.
-        height: f32,
-    },
-    /// Circular silhouette radius in entity-local pixels.
-    Circle {
-        /// Radius of the circle.
-        radius: f32,
-    },
-    /// Vertical capsule dimensions in entity-local pixels.
-    Capsule {
-        /// Radius of each round end.
-        radius: f32,
-        /// Height of the capsule's straight section.
-        height: f32,
-    },
-}
-
 /// Selects the light-blocking silhouette used by an occluder.
 #[serde_as]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -116,11 +77,13 @@ pub enum OccluderSource {
     /// Use geometry independent of the entity's physics collider.
     Geometry {
         /// Selects one primitive silhouette independent of physics colliders.
-        shape: OccluderShape,
+        shape: Shape2D,
         /// Offsets the primitive from its entity position.
         #[serde_as(as = "serde_with::FromInto<[f32; 2]>")]
         offset: Vec2,
     },
+    /// Blocks the complete grid cell of a tile placement.
+    TileCell,
 }
 
 impl std::fmt::Display for OccluderSource {
@@ -128,24 +91,15 @@ impl std::fmt::Display for OccluderSource {
         match self {
             Self::DisplayedVisualAlpha => formatter.write_str("Displayed Visual Alpha"),
             Self::Geometry { .. } => formatter.write_str("Geometry"),
+            Self::TileCell => formatter.write_str("Tile Cell"),
         }
-    }
-}
-
-impl std::fmt::Display for OccluderShape {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let label = match self {
-            Self::Box { .. } => "Box",
-            Self::Circle { .. } => "Circle",
-            Self::Capsule { .. } => "Capsule",
-        };
-        formatter.write_str(label)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Occluder, OccluderShape, OccluderSource};
+    use super::{Occluder, OccluderSource};
+    use crate::ecs::components::shape::Shape2D;
     use crate::ecs::component_registry::COMPONENTS;
     use crate::ecs::{comp_type_name, PointLightLayerScope};
     use bishop::prelude::vec2;
@@ -162,7 +116,7 @@ mod tests {
     fn occluder_when_round_tripped_then_preserves_geometry_and_layer_scope() {
         let occluder = Occluder {
             source: OccluderSource::Geometry {
-                shape: OccluderShape::Capsule {
+                shape: Shape2D::Capsule {
                     radius: 3.5,
                     height: 9.0,
                 },
@@ -178,25 +132,43 @@ mod tests {
     }
 
     #[test]
+    fn occluder_when_round_tripped_then_preserves_tile_cell_source_and_layer_scope() {
+        let occluder = Occluder {
+            source: OccluderSource::TileCell,
+            layer_scope: PointLightLayerScope::AllVisibleLayers,
+        };
+
+        let Ok(serialized) = ron::to_string(&occluder) else {
+            panic!("tile-cell occluder should serialize");
+        };
+        let Ok(restored) = ron::from_str::<Occluder>(&serialized) else {
+            panic!("tile-cell occluder should deserialize");
+        };
+
+        assert_eq!(restored, occluder);
+    }
+
+    #[test]
     fn occluder_when_geometry_is_invalid_then_rejects_non_positive_dimensions_and_non_finite_values() {
         let invalid_shapes = [
-            OccluderShape::Box {
+            Shape2D::Aabb {
                 width: 0.0,
                 height: 2.0,
             },
-            OccluderShape::Box {
+            Shape2D::Aabb {
                 width: 2.0,
                 height: -1.0,
             },
-            OccluderShape::Circle { radius: -1.0 },
-            OccluderShape::Capsule {
+            Shape2D::Circle { radius: -1.0 },
+            Shape2D::Capsule {
                 radius: 2.0,
                 height: 0.0,
             },
-            OccluderShape::Capsule {
+            Shape2D::Capsule {
                 radius: f32::INFINITY,
                 height: 2.0,
             },
+            Shape2D::Point,
         ];
 
         for shape in invalid_shapes {
@@ -213,7 +185,7 @@ mod tests {
 
         let non_finite_offset = Occluder {
             source: OccluderSource::Geometry {
-                shape: OccluderShape::Box {
+                shape: Shape2D::Aabb {
                     width: 2.0,
                     height: 2.0,
                 },

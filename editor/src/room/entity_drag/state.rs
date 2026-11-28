@@ -1,5 +1,6 @@
 use crate::room::collider_drag::ColliderHandleDragState;
 use crate::room::interactable_drag::InteractableHandleDragState;
+use crate::room::occluder_drag::OccluderHandleDragState;
 use crate::room::selection::ClickCycle;
 use bishop::prelude::Vec2;
 use engine_core::ecs::Entity;
@@ -28,6 +29,8 @@ pub(crate) struct DragState {
     pub collider_drag: ColliderHandleDragState,
     /// Interactable handle drag state.
     pub interactable_drag: InteractableHandleDragState,
+    /// Occluder geometry handle drag state.
+    pub occluder_drag: OccluderHandleDragState,
 }
 
 /// Transient state for an active entity drag operation.

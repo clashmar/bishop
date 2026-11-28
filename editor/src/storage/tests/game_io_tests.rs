@@ -1,5 +1,7 @@
 use super::*;
-use engine_core::ecs::{AudioSource, Cover, CoverMode};
+use engine_core::ecs::{
+    AudioSource, Cover, CoverMode, Occluder, OccluderSource, PointLightLayerScope,
+};
 use engine_core::worlds::{
     BackRoomLayer, InteriorZone, InteriorZoneBounds, InteriorZoneId, InteriorZoneScope,
     LayerCompositionMode,
@@ -122,15 +124,23 @@ fn game_save_load_when_tile_registry_exists_then_loaded_registry_preserves_next_
     set_game_name(test_game.name());
 
     let mut game = create_new_game(test_game.name().to_string());
+    let occluder = Occluder {
+        source: OccluderSource::TileCell,
+        layer_scope: PointLightLayerScope::AllVisibleLayers,
+    };
+    let expected_occluder = tile_definition_component_snapshot(occluder);
     let tile_id = game.tile_registry.insert(TileDef {
         sprite_id: SpriteId(3),
-        components: Vec::new(),
+        components: vec![expected_occluder.clone()],
     });
 
     save_game(&game).expect("save should succeed");
     let mut loaded = load_game_by_name(test_game.name()).expect("load should succeed");
 
-    assert!(loaded.tile_registry.get(tile_id).is_some());
+    assert!(loaded
+        .tile_registry
+        .get(tile_id)
+        .is_some_and(|definition| definition.components == vec![expected_occluder]));
 
     let next_id = loaded.tile_registry.insert(TileDef {
         sprite_id: SpriteId(4),

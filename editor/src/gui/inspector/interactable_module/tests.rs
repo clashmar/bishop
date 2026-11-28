@@ -2,12 +2,12 @@ use bishop::prelude::{Vec2, vec2};
 use engine_core::ecs::{Entity, Interactable, InteractableShape};
 
 use super::edit::{
-    clear_active_interactable_edit,
     clear_interactable_edit,
     compute_handles,
     interactable_edit_entity,
     toggle_interactable_edit,
 };
+use crate::gui::inspector::edit_mode::clear_all_edit_modes;
 use crate::gui::inspector::collider_module::edit::{
     clear_collider_edit,
     is_collider_edit_active_for,
@@ -17,7 +17,7 @@ use crate::gui::inspector::collider_module::edit::{
 #[test]
 fn toggle_interactable_edit_claims_and_releases_entity() {
     let entity = Entity(17);
-    clear_active_interactable_edit();
+    clear_all_edit_modes();
     clear_interactable_edit(entity);
 
     assert!(toggle_interactable_edit(entity));
