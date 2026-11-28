@@ -15,12 +15,14 @@ use crate::rendering::render_system_wgpu::RenderSystem;
 use crate::rendering::renderable::draw_emission_mask;
 use crate::rendering::room_composition::{RoomCompositionContext, RoomRenderState};
 use crate::rendering::room_layer_draw::{
-    CollectedRoomLayerMaps, LayerDrawItem, collect_interpolated_room_layer_maps,
+    CollectedRoomLayerMaps, LayerDrawItem, collect_interpolated_room_layer_maps_with_registry,
     draw_layer_items,
 };
+#[cfg(test)]
+use crate::rendering::room_layer_draw::collect_interpolated_room_layer_maps;
 use crate::rendering::room_layer_rendering::{
     ContributionLightingPlan, LayerLightingBuffer, RoomLightingContribution, RoutedGlow,
-    RoutedPointLight, build_room_lighting_plan,
+    RoutedPointLight, build_room_lighting_plan, route_occluders_to_lights,
 };
 use crate::tiles::{TileRegistry, draw_room_tile_placements};
 use crate::worlds::{LayerCompositionMode, RoomLayer, RoomLayers, RoomVariant};
@@ -80,13 +82,14 @@ pub fn render_room<C: BishopContext>(
     let variant = current_room.current_variant();
     let visible_layers = visible_layers_for_state(&variant.layers, state);
     let draw_door_ghosts = composition.should_draw_hidden_back_layer_door_ghosts();
-    let layer_maps = collect_interpolated_room_layer_maps(
+    let layer_maps = collect_interpolated_room_layer_maps_with_registry(
         game_ctx.ecs,
         &room_visibility,
         game_ctx.sprite_manager,
         alpha,
         prev_positions,
         particles,
+        game_ctx.tile_registry,
     );
     let visible_glow_diagnostics = layer_maps
         .glow_source_diagnostics
@@ -131,12 +134,19 @@ pub fn render_room<C: BishopContext>(
         &layer_maps,
     );
 
-    let plan = build_room_lighting_plan(
+    let mut plan = build_room_lighting_plan(
         &visible_layers.ordered_layers,
         &routed_lights,
         &routed_glows,
         draw_door_ghosts,
     );
+
+    let routed_occluders = visible_layers
+        .ordered_layers
+        .iter()
+        .flat_map(|&layer| layer_maps.occluders_for_layer(layer).iter().cloned())
+        .collect::<Vec<_>>();
+    route_occluders_to_lights(&mut plan, &visible_layers.ordered_layers, &routed_occluders);
 
     let mut room_draw = RoomSceneDrawContext {
         ecs: game_ctx.ecs,
