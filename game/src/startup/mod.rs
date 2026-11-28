@@ -4,6 +4,9 @@ mod browser;
 mod playtest_args;
 mod rebootstrap;
 mod runtime_icon;
+mod runtime_settings;
+#[cfg(test)]
+mod runtime_settings_tests;
 mod save_restore;
 #[cfg(test)]
 mod tests;
@@ -22,4 +25,7 @@ pub use rebootstrap::{entry_mode_for_intent, StartupIntent, StartupRequest};
 pub use runtime_icon::{
     playtest_game_name_from_payload, runtime_icon_for_current_exe,
     runtime_icon_for_playtest_payload,
+};
+pub use runtime_settings::{
+    load_runtime_settings, save_runtime_settings, AudioSettings, RuntimeSettings, WindowSettings,
 };

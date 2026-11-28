@@ -1,5 +1,18 @@
 //! Window configuration types for bishop applications.
 
+use serde::{Deserialize, Serialize};
+
+/// The display mode used when creating or updating a window.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum WindowMode {
+    /// Use a normal resizable window.
+    Windowed,
+    /// Fill the current monitor without selecting a display mode.
+    BorderlessFullscreen,
+    /// Use a specific display mode on the current monitor.
+    ExclusiveFullscreen,
+}
+
 /// Window configuration for bishop applications.
 #[derive(Debug, Clone)]
 pub struct WindowConfig {
