@@ -10,6 +10,7 @@ use crate::gui::mode_selector::*;
 use crate::shared::input::{canvas_blocked_by_global_ui, shortcuts_blocked};
 use crate::world::coord::*;
 use crate::world::drawing::{collect_nav_icons, draw_navigation_icons, scaled_room_rect};
+use crate::world::room_selection::RoomSelection;
 use bishop::prelude::*;
 use engine_core::controls::Controls;
 use engine_core::game::Game;
@@ -25,7 +26,6 @@ pub(super) const HOVER_LINE_THICKNESS: f32 = 0.01;
 pub enum WorldEditorMode {
     Select,
     New,
-    Delete,
 }
 
 impl ModeInfo for WorldEditorMode {
@@ -33,21 +33,18 @@ impl ModeInfo for WorldEditorMode {
         match self {
             WorldEditorMode::Select => "Select: S",
             WorldEditorMode::New => "New Room: N",
-            WorldEditorMode::Delete => "Delete Room: D",
         }
     }
     fn icon(&self) -> &'static Texture2D {
         match self {
             WorldEditorMode::Select => select_icon(),
             WorldEditorMode::New => create_icon(),
-            WorldEditorMode::Delete => delete_icon(),
         }
     }
     fn shortcut(self) -> Option<fn(&WgpuContext) -> bool> {
         match self {
             WorldEditorMode::Select => Some(Controls::s),
             WorldEditorMode::New => Some(Controls::n),
-            WorldEditorMode::Delete => Some(Controls::d),
         }
     }
 }
@@ -60,6 +57,9 @@ pub struct WorldEditor {
     show_grid: bool,
     pub(super) placing_start: Option<Vec2>,
     pub(super) placing_end: Option<Vec2>,
+    pub(super) room_selection: RoomSelection,
+    selection_world_id: Option<WorldId>,
+    pub(super) room_drag_start: Option<(Vec2, Vec<RoomId>)>,
     pub pending_camera_focus: Option<Vec2>,
 }
 
@@ -80,33 +80,48 @@ impl WorldEditor {
             show_grid: true,
             placing_start: None,
             placing_end: None,
+            room_selection: RoomSelection::default(),
+            selection_world_id: None,
+            room_drag_start: None,
             pending_camera_focus: None,
         }
     }
 
-    /// Returns `Some(room_id)` if a room is clicked on.
+    /// Returns `Some(room_id)` only when the user double-clicks a room.
     pub fn update(
         &mut self,
         ctx: &mut WgpuContext,
         camera: &mut Camera2D,
         game: &mut Game,
     ) -> Option<RoomId> {
+        let active_world_id = game.current_world_id;
+        if self.selection_world_id != active_world_id {
+            self.room_selection.clear();
+            self.room_drag_start = None;
+            self.selection_world_id = active_world_id;
+        }
         if let Some(world) = game.current_world_mut() {
             world.link_all_room_exits();
+            let existing_ids = world.rooms().iter().map(|room| room.id).collect();
+            self.room_selection.retain_existing_ids(&existing_ids);
         }
 
         self.handle_mouse_cursor(ctx);
         self.handle_shortcuts(ctx);
+        if should_delete_room_selection(
+            Controls::delete(ctx),
+            shortcuts_blocked(),
+            self.room_selection.primary().is_some(),
+        ) {
+            self.delete_selected_rooms(game);
+        }
 
         match self.mode {
-            WorldEditorMode::Select => {
-                let world = game
-                    .current_world_mut()
-                    .expect("World editor requires a world");
-                self.update_selecting_mode(ctx, camera, world)
+            WorldEditorMode::Select => self.update_selecting_mode(ctx, camera, game),
+            WorldEditorMode::New => {
+                self.room_drag_start = None;
+                self.update_placing_mode(ctx, camera, game)
             }
-            WorldEditorMode::New => self.update_placing_mode(ctx, camera, game),
-            WorldEditorMode::Delete => self.update_deleting_mode(ctx, camera, game),
         }
     }
 
@@ -114,36 +129,54 @@ impl WorldEditor {
         &mut self,
         ctx: &WgpuContext,
         camera: &Camera2D,
-        world: &mut World,
-    ) -> Option<RoomId> {
-        if ctx.is_mouse_button_pressed(MouseButton::Left) && !self.should_block_canvas(ctx) {
-            let world_mouse = mouse_world_pos(ctx, camera);
-            for room in world.rooms() {
-                let rect = scaled_room_rect(room, world.grid_size);
-                if rect.contains(world_mouse) {
-                    return Some(room.id);
-                }
-            }
-        }
-        None
-    }
-
-    fn update_deleting_mode(
-        &mut self,
-        ctx: &WgpuContext,
-        camera: &Camera2D,
         game: &mut Game,
     ) -> Option<RoomId> {
         if ctx.is_mouse_button_pressed(MouseButton::Left) && !self.should_block_canvas(ctx) {
             let world_mouse = mouse_world_pos(ctx, camera);
-            let cur_world = game.current_world();
-            for room in cur_world.rooms() {
-                let rect = scaled_room_rect(room, cur_world.grid_size);
-                if rect.contains(world_mouse) {
-                    let room_id = room.id;
-                    let mut game_ctx = game.ctx_mut();
-                    self.delete_room(&mut game_ctx, room_id);
-                    return None;
+            let world = game.current_world();
+            let hit_room = world
+                .rooms()
+                .iter()
+                .find(|room| scaled_room_rect(room, world.grid_size).contains(world_mouse))
+                .map(|room| room.id);
+            let shift_held = ctx.is_key_down(KeyCode::LeftShift)
+                || ctx.is_key_down(KeyCode::RightShift);
+            if let Some(room_id) = hit_room {
+                if shift_held {
+                    self.room_selection.toggle(room_id);
+                    self.room_drag_start = None;
+                } else {
+                    if self.room_selection.contains(room_id) {
+                        self.room_selection.set_primary(room_id);
+                    } else {
+                        self.room_selection.select_only(room_id);
+                    }
+                    if ctx.is_mouse_button_double_clicked(MouseButton::Left) {
+                        self.room_drag_start = None;
+                        return Some(room_id);
+                    }
+                    let ordered_selection = game
+                        .current_world()
+                        .rooms()
+                        .iter()
+                        .filter(|room| self.room_selection.contains(room.id))
+                        .map(|room| room.id)
+                        .collect();
+                    self.room_drag_start = Some((world_mouse, ordered_selection));
+                }
+            } else {
+                self.room_drag_start = None;
+                if !shift_held {
+                    self.room_selection.clear();
+                }
+            }
+        }
+
+        if ctx.is_mouse_button_released(MouseButton::Left) {
+            if let Some((start, room_ids)) = self.room_drag_start.take() {
+                let delta = mouse_world_pos(ctx, camera) - start;
+                if delta != Vec2::ZERO && !self.should_block_canvas(ctx) {
+                    self.move_rooms(game, room_ids, delta);
                 }
             }
         }
@@ -204,6 +237,23 @@ impl WorldEditor {
         overlaps_existing_rooms(top_left, size, &bounds, grid_size)
     }
 
+    fn delete_selected_rooms(&mut self, game: &mut Game) {
+        let room_ids = game
+            .current_world()
+            .rooms()
+            .iter()
+            .filter(|room| self.room_selection.contains(room.id))
+            .map(|room| room.id)
+            .collect::<Vec<_>>();
+        if room_ids.is_empty() {
+            return;
+        }
+        let mut game_ctx = game.ctx_mut();
+        self.delete_rooms(&mut game_ctx, room_ids);
+        self.room_selection.clear();
+        self.room_drag_start = None;
+    }
+
     fn reset_placing(&mut self) {
         self.placing_start = None;
         self.placing_end = None;
@@ -247,12 +297,10 @@ impl WorldEditor {
         self.draw_rooms(ctx, camera, rooms, grid_size);
         self.draw_exits(ctx, rooms, grid_size);
 
+        self.draw_selected_rooms(ctx, rooms, grid_size);
         if !self.should_block_canvas(ctx) {
             match self.mode {
                 WorldEditorMode::Select => {
-                    self.draw_hovered_room(ctx, camera, rooms, grid_size);
-                }
-                WorldEditorMode::Delete => {
                     self.draw_hovered_room(ctx, camera, rooms, grid_size);
                 }
                 WorldEditorMode::New => {
@@ -266,6 +314,7 @@ impl WorldEditor {
         }
 
         self.draw_room_names(ctx, camera, rooms, grid_size);
+        self.draw_room_drag_preview(ctx, camera, world, grid_size, &nav_icons);
         ctx.set_default_camera();
         self.draw_coordinates(ctx, camera, grid_size);
 
@@ -329,9 +378,6 @@ impl WorldEditor {
                 WorldEditorMode::New => {
                     ctx.set_cursor_icon(CursorIcon::Crosshair);
                 }
-                WorldEditorMode::Delete => {
-                    ctx.set_cursor_icon(CursorIcon::Crosshair);
-                }
             }
         }
     }
@@ -341,6 +387,7 @@ impl WorldEditor {
         self.mode_selector.current = WorldEditorMode::Select;
         self.placing_start = None;
         self.placing_end = None;
+        self.room_drag_start = None;
         self.active_rects.clear();
         self.show_grid = true;
     }
@@ -359,6 +406,27 @@ impl SubEditor for WorldEditor {
     }
 }
 
+fn should_delete_room_selection(
+    backspace_pressed: bool,
+    shortcuts_are_blocked: bool,
+    has_selection: bool,
+) -> bool {
+    backspace_pressed && !shortcuts_are_blocked && has_selection
+}
+
 /// A slice of all the modes.
 static ALL_MODES: Lazy<&'static [WorldEditorMode]> =
     Lazy::new(|| Box::leak(Box::new(WorldEditorMode::iter().collect::<Vec<_>>())));
+
+#[cfg(test)]
+mod tests {
+    use super::should_delete_room_selection;
+
+    #[test]
+    fn room_delete_shortcut_only_acts_on_unblocked_selected_rooms() {
+        assert!(!should_delete_room_selection(false, false, true));
+        assert!(!should_delete_room_selection(true, true, true));
+        assert!(!should_delete_room_selection(true, false, false));
+        assert!(should_delete_room_selection(true, false, true));
+    }
+}

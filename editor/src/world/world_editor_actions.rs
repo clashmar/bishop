@@ -8,13 +8,23 @@ use engine_core::game::{Game, GameCtxMut};
 use engine_core::tiles::TileMap;
 use engine_core::worlds::*;
 
+pub(super) fn snap_room_move_delta(delta: Vec2, grid_size: f32) -> Vec2 {
+    Vec2::new(
+        round_to_grid(delta.x, grid_size),
+        round_to_grid(delta.y, grid_size),
+    )
+}
+
 impl WorldEditor {
-    /// Delete a room by its RoomId.
-    pub fn delete_room(&mut self, ctx: &mut GameCtxMut, room_id: RoomId) {
+    /// Deletes the selected rooms as one undoable action.
+    pub fn delete_rooms(&mut self, ctx: &mut GameCtxMut, room_ids: Vec<RoomId>) {
+        if room_ids.is_empty() {
+            return;
+        }
         let Some(world_id) = ctx.world.as_deref().map(|world| world.id) else {
             return;
         };
-        push_command(Box::new(DeleteRoomsCmd::new(world_id, vec![room_id])));
+        push_command(Box::new(DeleteRoomsCmd::new(world_id, room_ids)));
     }
 
     /// Moves selected rooms by a grid-snapped world-space delta.
@@ -29,10 +39,7 @@ impl WorldEditor {
         if grid_size <= 0.0 {
             return;
         }
-        let delta = Vec2::new(
-            round_to_grid(delta.x, grid_size),
-            round_to_grid(delta.y, grid_size),
-        );
+        let delta = snap_room_move_delta(delta, grid_size);
         if !MoveRoomsCmd::can_move(world, &room_ids, delta) {
             return;
         }
@@ -166,6 +173,14 @@ mod tests {
     use engine_core::ecs::{CurrentRoom, Singleton};
 
     #[test]
+    fn room_move_delta_when_snapped_rounds_each_axis_to_active_grid() {
+        assert_eq!(
+            snap_room_move_delta(Vec2::new(25.0, -9.0), 16.0),
+            Vec2::new(32.0, -16.0)
+        );
+    }
+
+    #[test]
     fn create_new_room_when_called_assigns_room_singleton() {
         let mut game = Game::default();
         game.add_world(World::new(WorldId(1), "test".to_string(), 16.0));
@@ -245,7 +260,39 @@ mod tests {
     }
 
     #[test]
-    fn delete_room_when_called_queues_undoable_command() {
+    fn delete_rooms_when_called_queues_one_undoable_command_for_selection() {
+        let _context = setup_editor("world-editor-delete-selected-rooms-action");
+        let room_ids = with_editor(|editor| {
+            let first = WorldEditor::new().create_new_room(
+                &mut editor.game,
+                "First",
+                Vec2::new(32.0, 48.0),
+                Vec2::new(4.0, 3.0),
+            );
+            let second = WorldEditor::new().create_new_room(
+                &mut editor.game,
+                "Second",
+                Vec2::new(160.0, 48.0),
+                Vec2::new(4.0, 3.0),
+            );
+            (first, second)
+        });
+
+        with_editor(|editor| {
+            let mut ctx = editor.game.ctx_mut();
+            WorldEditor::new().delete_rooms(&mut ctx, vec![room_ids.0, room_ids.1]);
+        });
+        apply_pending_commands();
+
+        with_editor(|editor| {
+            let world = editor.game.current_world();
+            assert!(world.get_room(room_ids.0).is_none());
+            assert!(world.get_room(room_ids.1).is_none());
+        });
+    }
+
+    #[test]
+    fn delete_rooms_when_called_queues_undoable_command_for_one_room() {
         let _context = setup_editor("world-editor-delete-room-action");
         let (room_id, singleton) = with_editor(|editor| {
             let room_id = WorldEditor::new().create_new_room(
@@ -262,7 +309,7 @@ mod tests {
 
         with_editor(|editor| {
             let mut ctx = editor.game.ctx_mut();
-            WorldEditor::new().delete_room(&mut ctx, room_id);
+            WorldEditor::new().delete_rooms(&mut ctx, vec![room_id]);
         });
         apply_pending_commands();
 

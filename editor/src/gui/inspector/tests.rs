@@ -434,7 +434,7 @@ fn inspector_strip_cycle_controls_require_room_entity_candidates() {
 }
 
 #[test]
-fn inspector_strip_world_cycle_controls_require_multiple_worlds_in_game_worlds_view() {
+fn inspector_strip_world_cycle_controls_show_for_world_and_game_selection() {
     let mut inspector = Inspector::new();
     inspector.set_rect(Rect::new(100.0, 0.0, 350.0, 400.0));
     inspector.set_cycle_world_count(2);
@@ -453,8 +453,8 @@ fn inspector_strip_world_cycle_controls_require_multiple_worlds_in_game_worlds_v
 
     let world_editor =
         inspector.action_strip_layout(&inspector_context(EditorMode::World(WorldId(1))));
-    assert!(world_editor.cycle_previous_rect.is_none());
-    assert!(world_editor.cycle_next_rect.is_none());
+    assert!(world_editor.cycle_previous_rect.is_some());
+    assert!(world_editor.cycle_next_rect.is_some());
 
     inspector.set_cycle_world_count(1);
     let single_world = inspector.action_strip_layout(&inspector_context(EditorMode::Game(

@@ -16,6 +16,15 @@ impl RoomSelection {
         self.selected.contains(&room_id)
     }
 
+    pub(super) fn selected_ids(&self) -> impl Iterator<Item = RoomId> + '_ {
+        self.selected.iter().copied()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.selected.clear();
+        self.primary = None;
+    }
+
     pub(super) fn select_only(&mut self, room_id: RoomId) {
         self.selected.clear();
         self.selected.insert(room_id);
@@ -76,6 +85,19 @@ mod tests {
     use super::RoomSelection;
     use engine_core::worlds::RoomId;
     use std::collections::HashSet;
+
+    #[test]
+    fn clear_with_selection_removes_all_ids_and_primary() {
+        let mut selection = RoomSelection::default();
+        let selected = RoomId(1);
+        selection.select_only(selected);
+
+        selection.clear();
+
+        assert_eq!(selection.primary(), None);
+        assert_eq!(selection.selected_ids().count(), 0);
+        assert!(!selection.contains(selected));
+    }
 
     #[test]
     fn select_only_with_existing_selection_replaces_selection_and_sets_primary() {

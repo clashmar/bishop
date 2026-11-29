@@ -8,7 +8,10 @@ use crate::world::world_editor::WorldEditor;
 use bishop::prelude::Vec2;
 use engine_core::ecs::{CurrentRoom, Ecs, Entity, TilePlacement, Transform};
 use engine_core::tiles::TileDefId;
-use engine_core::worlds::{RoomId, WorldId};
+use engine_core::worlds::{
+    BackRoomLayer, InteriorZone, InteriorZoneBounds, InteriorZoneId, Room, RoomId, RoomLayers,
+    RoomVariant, WorldId,
+};
 use std::collections::HashMap;
 
 struct MoveFixture {
@@ -111,6 +114,104 @@ fn execute_undo_redo_room_move_translates_room_entities_and_preserves_local_tile
             room_entity_positions(&editor.game.ecs, fixture.first_room_id),
             translate_positions(original_entity_positions, delta)
         );
+    });
+}
+
+#[test]
+fn execute_undo_redo_room_move_translates_interior_zones_in_every_variant() {
+    let _context = setup_editor("world-editor-move-room-interior-zones");
+    let fixture = prepare_two_rooms();
+    let delta = Vec2::new(32.0, 16.0);
+    let original_zones = with_editor(|editor| {
+        let room = editor
+            .game
+            .get_world_mut(fixture.world_id)
+            .and_then(|world| world.get_room_mut(fixture.first_room_id))
+            .unwrap_or_else(|| panic!("test room should exist"));
+        room.variants[0].layers.back = Some(BackRoomLayer {
+            interior_zones: vec![
+                InteriorZone {
+                    id: InteriorZoneId(1),
+                    bounds: InteriorZoneBounds::new(32, 32, 16, 16),
+                },
+                InteriorZone {
+                    id: InteriorZoneId(2),
+                    bounds: InteriorZoneBounds::new(48, 32, 16, 16),
+                },
+            ],
+            ..Default::default()
+        });
+        room.variants.push(RoomVariant {
+            id: "alternate".to_owned(),
+            layers: RoomLayers {
+                back: Some(BackRoomLayer {
+                    interior_zones: vec![InteriorZone {
+                        id: InteriorZoneId(3),
+                        bounds: InteriorZoneBounds::new(64, 48, 16, 16),
+                    }],
+                    ..Default::default()
+                }),
+            },
+            ..RoomVariant::default()
+        });
+        interior_zones_by_variant(room)
+    });
+    let expected_zones = vec![
+        vec![
+            InteriorZone {
+                id: InteriorZoneId(1),
+                bounds: InteriorZoneBounds::new(64, 48, 16, 16),
+            },
+            InteriorZone {
+                id: InteriorZoneId(2),
+                bounds: InteriorZoneBounds::new(80, 48, 16, 16),
+            },
+        ],
+        vec![InteriorZone {
+            id: InteriorZoneId(3),
+            bounds: InteriorZoneBounds::new(96, 64, 16, 16),
+        }],
+    ];
+
+    push_command(Box::new(MoveRoomsCmd::new(
+        fixture.world_id,
+        vec![fixture.first_room_id],
+        delta,
+    )));
+    apply_pending_commands();
+
+    with_editor(|editor| {
+        let room = test_value(
+            editor
+                .game
+                .get_world(fixture.world_id)
+                .and_then(|world| world.get_room(fixture.first_room_id)),
+        );
+        assert_eq!(interior_zones_by_variant(room), expected_zones);
+    });
+
+    request_undo();
+    apply_pending_commands();
+    with_editor(|editor| {
+        let room = test_value(
+            editor
+                .game
+                .get_world(fixture.world_id)
+                .and_then(|world| world.get_room(fixture.first_room_id)),
+        );
+        assert_eq!(interior_zones_by_variant(room), original_zones);
+    });
+
+    request_redo();
+    apply_pending_commands();
+    with_editor(|editor| {
+        let room = test_value(
+            editor
+                .game
+                .get_world(fixture.world_id)
+                .and_then(|world| world.get_room(fixture.first_room_id)),
+        );
+        assert_eq!(interior_zones_by_variant(room), expected_zones);
     });
 }
 
@@ -337,6 +438,19 @@ fn prepare_two_rooms() -> MoveFixture {
             tile_entity,
         }
     })
+}
+
+fn interior_zones_by_variant(room: &Room) -> Vec<Vec<InteriorZone>> {
+    room.variants
+        .iter()
+        .map(|variant| {
+            variant
+                .layers
+                .back
+                .as_ref()
+                .map_or_else(Vec::new, |back| back.interior_zones.clone())
+        })
+        .collect()
 }
 
 fn room_entity_positions(ecs: &Ecs, room_id: RoomId) -> HashMap<Entity, Vec2> {

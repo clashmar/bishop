@@ -52,8 +52,10 @@ pub(super) fn layout(
     let entity_cycle_visible = entity_pane
         && matches!(command_mode, EditorMode::Room(_))
         && cycle_entity_count > 1;
-    let world_cycle_visible = matches!(command_mode, EditorMode::Game(GameEditorSubmode::Worlds))
-        && cycle_world_count > 1;
+    let world_cycle_visible = matches!(
+        command_mode,
+        EditorMode::Game(GameEditorSubmode::Worlds) | EditorMode::World(_)
+    ) && cycle_world_count > 1;
     let cycle_visible = entity_cycle_visible || world_cycle_visible;
     let cycle_next_rect = cycle_visible.then(|| {
         Rect::new(

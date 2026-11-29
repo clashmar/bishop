@@ -7,7 +7,9 @@ use crate::world::rebuild_room_adjacency;
 use bishop::prelude::Vec2;
 use engine_core::ecs::{Entity, Transform};
 use engine_core::game::Game;
-use engine_core::worlds::{RoomId, World, WorldId};
+use engine_core::worlds::{
+    InteriorZone, InteriorZoneBounds, InteriorZoneId, RoomId, World, WorldId,
+};
 use std::collections::HashSet;
 
 #[derive(Debug)]
@@ -25,9 +27,19 @@ struct EntityPositionChange {
 }
 
 #[derive(Debug)]
+struct InteriorZoneBoundsChange {
+    room_id: RoomId,
+    variant_index: usize,
+    zone_id: InteriorZoneId,
+    from: InteriorZoneBounds,
+    to: InteriorZoneBounds,
+}
+
+#[derive(Debug)]
 struct MoveSnapshot {
     rooms: Vec<RoomPositionChange>,
     entities: Vec<EntityPositionChange>,
+    interior_zones: Vec<InteriorZoneBoundsChange>,
 }
 
 /// Moves a group of rooms and their world-space entities as one undoable action.
@@ -130,8 +142,31 @@ impl MoveRoomsCmd {
                     })
             })
             .collect();
+        // Zone bounds use world-space coordinates, so every variant follows its room.
+        let mut interior_zones = Vec::new();
+        for room_id in room_ids {
+            let room = world.get_room(*room_id)?;
+            for (variant_index, variant) in room.variants.iter().enumerate() {
+                let Some(back) = variant.layers.back.as_ref() else {
+                    continue;
+                };
+                for zone in &back.interior_zones {
+                    interior_zones.push(InteriorZoneBoundsChange {
+                        room_id: *room_id,
+                        variant_index,
+                        zone_id: zone.id,
+                        from: zone.bounds,
+                        to: translated_zone_bounds(zone.bounds, delta),
+                    });
+                }
+            }
+        }
 
-        Some(MoveSnapshot { rooms, entities })
+        Some(MoveSnapshot {
+            rooms,
+            entities,
+            interior_zones,
+        })
     }
 
     fn apply(&self, forward: bool) {
@@ -150,6 +185,10 @@ impl MoveRoomsCmd {
                         .rooms
                         .iter()
                         .all(|change| world.get_room(change.room_id).is_some())
+                        && snapshot
+                            .interior_zones
+                            .iter()
+                            .all(|change| interior_zone(world, change).is_some())
                 });
             if !can_apply {
                 return;
@@ -164,6 +203,12 @@ impl MoveRoomsCmd {
                     };
                     room.position = if forward { change.to } else { change.from };
                 }
+                for change in &snapshot.interior_zones {
+                    let Some(zone) = interior_zone_mut(world, change) else {
+                        return;
+                    };
+                    zone.bounds = if forward { change.to } else { change.from };
+                }
                 rebuild_room_adjacency(world);
                 world.rebuild_room_grid();
             }
@@ -175,6 +220,47 @@ impl MoveRoomsCmd {
             }
         });
     }
+}
+
+fn translated_zone_bounds(bounds: InteriorZoneBounds, delta: Vec2) -> InteriorZoneBounds {
+    InteriorZoneBounds::new(
+        bounds.x + delta.x.round() as i32,
+        bounds.y + delta.y.round() as i32,
+        bounds.w,
+        bounds.h,
+    )
+}
+
+fn interior_zone<'a>(
+    world: &'a World,
+    change: &InteriorZoneBoundsChange,
+) -> Option<&'a InteriorZone> {
+    world
+        .get_room(change.room_id)?
+        .variants
+        .get(change.variant_index)?
+        .layers
+        .back
+        .as_ref()?
+        .interior_zones
+        .iter()
+        .find(|zone| zone.id == change.zone_id)
+}
+
+fn interior_zone_mut<'a>(
+    world: &'a mut World,
+    change: &InteriorZoneBoundsChange,
+) -> Option<&'a mut InteriorZone> {
+    world
+        .get_room_mut(change.room_id)?
+        .variants
+        .get_mut(change.variant_index)?
+        .layers
+        .back
+        .as_mut()?
+        .interior_zones
+        .iter_mut()
+        .find(|zone| zone.id == change.zone_id)
 }
 
 impl EditorCommand for MoveRoomsCmd {
