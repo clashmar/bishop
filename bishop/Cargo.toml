@@ -7,6 +7,7 @@ edition = "2021"
 default = ["wgpu", "audio-cpal"]
 wgpu = ["dep:wgpu", "dep:winit", "dep:pollster", "dep:bytemuck", "dep:image", "dep:fontdue", "dep:gilrs"]
 web-gl = ["dep:glow", "dep:image", "dep:fontdue"]
+lighting-profile = []
 audio = []
 audio-cpal = ["audio", "dep:cpal", "dep:bytemuck", "dep:log"]
 

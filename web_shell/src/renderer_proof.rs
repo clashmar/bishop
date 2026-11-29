@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use bishop::camera::{Camera, Camera2D};
 use bishop::draw::{Draw, DrawTextureParams};
+use bishop::material::lighting_profile::{run_lighting_profile, LightingProfileMeasurement};
 use bishop::material::{AmbientPassParams, PointLightPassParams, RenderOps};
 use bishop::text::{Text, TextParams};
 use bishop::texture::TextureLoader;
@@ -73,15 +74,21 @@ pub(crate) fn frame(_now_ms: f64) {
     });
     let Some(loaded) = loaded else { return };
     match loaded.and_then(|(png, atlas)| draw_authored_frame(&png, &atlas)) {
-        Ok((context, frame, text_width)) => {
+        Ok((context, frame, text_width, profiles)) => {
             PROOF.with(|state| state.borrow_mut().context = Some(context));
             println!("BISHOP_WEBGL_RENDER_OK frame={}x{} text={text_width}", frame.w, frame.h);
+            for measurement in profiles {
+                print_profile_measurement(measurement);
+            }
         }
         Err(error) => eprintln!("BISHOP_WEBGL_RENDER_ERROR {error}"),
     }
 }
 
-fn draw_authored_frame(png: &[u8], atlas_bytes: &[u8]) -> Result<(WebContext, FrameRect, f32), String> {
+fn draw_authored_frame(
+    png: &[u8],
+    atlas_bytes: &[u8],
+) -> Result<(WebContext, FrameRect, f32, Vec<LightingProfileMeasurement>), String> {
     let atlas: Atlas = serde_json::from_slice(atlas_bytes).map_err(|error| error.to_string())?;
     let (frame_name, entry) = atlas.frames.into_iter().next()
         .ok_or_else(|| "Demo Idle atlas contains no frames".to_owned())?;
@@ -123,6 +130,7 @@ fn draw_authored_frame(png: &[u8], atlas_bytes: &[u8]) -> Result<(WebContext, Fr
     context.end_render_to_target();
 
     let occlusion_proof = render_occlusion_proof(&mut context)?;
+    let profile_results = run_lighting_profile(&mut context, crate::emscripten::now_ms)?;
     context.begin_render_to_target(&target);
     context.set_default_camera();
     context.draw_render_target(&occlusion_proof, 0.0, 58.0, 120.0, 32.0);
@@ -142,7 +150,19 @@ fn draw_authored_frame(png: &[u8], atlas_bytes: &[u8]) -> Result<(WebContext, Fr
         color: Color::SKYBLUE, ..Default::default()
     });
     context.end_frame()?;
-    Ok((context, frame, measured.width))
+    Ok((context, frame, measured.width, profile_results))
+}
+
+fn print_profile_measurement(measurement: LightingProfileMeasurement) {
+    let case = measurement.case;
+    println!(
+        "BISHOP_LIGHT_PROFILE backend=webgl2 width={} height={} lights={} occluders={} median_cpu_submit_ms={:.3}",
+        case.target_width,
+        case.target_height,
+        case.light_count,
+        case.occluder_count,
+        measurement.median_cpu_submit_ms,
+    );
 }
 
 fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, String> {
