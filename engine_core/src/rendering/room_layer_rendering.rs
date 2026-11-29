@@ -1,8 +1,8 @@
-use crate::ecs::{Entity, PointLightLayerScope};
+use crate::ecs::{Entity, LightSettings, LightingLayerScope, ShadowSettings};
 use crate::rendering::lighting::{GlowPassParams, GlowVisual, light_scope_affects_layer};
 use crate::rendering::occlusion::{CollectedOccluder, OccluderRenderSource};
 use crate::worlds::RoomLayer;
-use bishop::prelude::PointLightPassParams;
+use bishop::prelude::Vec2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LayerLightingBuffer {
@@ -76,19 +76,84 @@ pub(crate) enum RoomLightingContribution {
     DoorGhosts,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum LightSourceKind {
+    Point,
+    Spot,
+    Directional,
+    Area,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct LightSourceId {
+    pub(crate) entity: Entity,
+    pub(crate) kind: LightSourceKind,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RoutedPointLight {
+pub(crate) enum RoutedLightKind {
+    Point {
+        center: Vec2,
+        radius: f32,
+        attenuation: f32,
+    },
+    Spot {
+        origin: Vec2,
+        direction: Vec2,
+        range: f32,
+        attenuation: f32,
+        inner_angle_radians: f32,
+        outer_angle_radians: f32,
+    },
+    Directional {
+        direction: Vec2,
+    },
+    Area {
+        center: Vec2,
+        width: f32,
+        height: f32,
+        rotation_radians: f32,
+        range: f32,
+        attenuation: f32,
+    },
+}
+
+impl RoutedLightKind {
+    pub(crate) fn source_kind(self) -> LightSourceKind {
+        match self {
+            Self::Point { .. } => LightSourceKind::Point,
+            Self::Spot { .. } => LightSourceKind::Spot,
+            Self::Directional { .. } => LightSourceKind::Directional,
+            Self::Area { .. } => LightSourceKind::Area,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RoutedLight {
     pub(crate) entity: Entity,
     pub(crate) owner_layer: RoomLayer,
-    pub(crate) scope: PointLightLayerScope,
-    pub(crate) params: PointLightPassParams,
+    pub(crate) settings: LightSettings,
+    pub(crate) pixel_size: f32,
+    pub(crate) pixel_grid_origin: [f32; 2],
+    pub(crate) shadow: ShadowSettings,
+    pub(crate) kind: RoutedLightKind,
+}
+
+impl RoutedLight {
+    pub(crate) fn id(self) -> LightSourceId {
+        LightSourceId {
+            entity: self.entity,
+            kind: self.kind.source_kind(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RoutedGlow {
     pub(crate) entity: Entity,
     pub(crate) owner_layer: RoomLayer,
-    pub(crate) scope: PointLightLayerScope,
+    pub(crate) scope: LightingLayerScope,
     pub(crate) params: GlowPassParams,
     pub(crate) source: GlowVisual,
 }
@@ -96,7 +161,7 @@ pub(crate) struct RoutedGlow {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ContributionLightingPlan {
     pub(crate) contribution: RoomLightingContribution,
-    pub(crate) point_lights: Vec<RoutedPointLight>,
+    pub(crate) lights: Vec<RoutedLight>,
     pub(crate) glows: Vec<RoutedGlow>,
     pub(crate) occlusion_sets: Vec<LightOcclusionSet>,
 }
@@ -110,36 +175,38 @@ pub(crate) struct RoutedOccluder {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LightOcclusionSet {
-    pub(crate) light_entity: Entity,
+    pub(crate) light: LightSourceId,
+    pub(crate) softness: f32,
     pub(crate) occluders: Vec<RoutedOccluder>,
 }
 
 impl ContributionLightingPlan {
-    pub(crate) fn occlusion_set_for_light(&self, entity: Entity) -> Option<&LightOcclusionSet> {
-        self.occlusion_sets
-            .iter()
-            .find(|entry| entry.light_entity == entity)
+    pub(crate) fn occlusion_set_for_light(
+        &self,
+        light: LightSourceId,
+    ) -> Option<&LightOcclusionSet> {
+        self.occlusion_sets.iter().find(|entry| entry.light == light)
     }
 
     #[cfg(test)]
-    pub(crate) fn occluders_for_light(&self, entity: Entity) -> &[RoutedOccluder] {
-        self.occlusion_set_for_light(entity)
+    pub(crate) fn occluders_for_light(&self, light: LightSourceId) -> &[RoutedOccluder] {
+        self.occlusion_set_for_light(light)
             .map_or(&[], |entry| entry.occluders.as_slice())
     }
 }
 
 pub(crate) fn build_room_lighting_plan(
     visible_layers: &[RoomLayer],
-    point_lights: &[RoutedPointLight],
+    lights: &[RoutedLight],
     glows: &[RoutedGlow],
     include_door_ghosts: bool,
 ) -> Vec<ContributionLightingPlan> {
-    let mut visible_lights = point_lights
+    let mut visible_lights = lights
         .iter()
         .filter(|light| visible_layers.contains(&light.owner_layer))
         .copied()
         .collect::<Vec<_>>();
-    visible_lights.sort_by_key(|light| light.entity);
+    visible_lights.sort_by_key(|light| (light.entity, light.kind.source_kind()));
 
     let mut visible_glows = glows
         .iter()
@@ -152,12 +219,13 @@ pub(crate) fn build_room_lighting_plan(
     // The room background has no Front/Back owner layer, so all visible-room lights illuminate it
     plan.push(ContributionLightingPlan {
         contribution: RoomLightingContribution::Background,
-        point_lights: visible_lights.clone(),
+        lights: visible_lights.clone(),
         glows: visible_glows.clone(),
         occlusion_sets: visible_lights
             .iter()
             .map(|light| LightOcclusionSet {
-                light_entity: light.entity,
+                light: light.id(),
+                softness: light.shadow.softness,
                 occluders: Vec::new(),
             })
             .collect(),
@@ -168,7 +236,7 @@ pub(crate) fn build_room_lighting_plan(
             .iter()
             .filter(|light| {
                 light_scope_affects_layer(
-                    light.scope,
+                    light.settings.layer_scope,
                     light.owner_layer,
                     target_layer,
                     visible_layers,
@@ -191,13 +259,14 @@ pub(crate) fn build_room_lighting_plan(
         let occlusion_sets = lights
             .iter()
             .map(|light| LightOcclusionSet {
-                light_entity: light.entity,
+                light: light.id(),
+                softness: light.shadow.softness,
                 occluders: Vec::new(),
             })
             .collect();
         plan.push(ContributionLightingPlan {
             contribution: RoomLightingContribution::Layer(target_layer),
-            point_lights: lights,
+            lights,
             glows: routed_glows,
             occlusion_sets,
         });
@@ -206,7 +275,7 @@ pub(crate) fn build_room_lighting_plan(
     if include_door_ghosts {
         plan.push(ContributionLightingPlan {
             contribution: RoomLightingContribution::DoorGhosts,
-            point_lights: Vec::new(),
+            lights: Vec::new(),
             glows: Vec::new(),
             occlusion_sets: Vec::new(),
         });
@@ -221,14 +290,14 @@ pub(crate) fn route_occluders_to_lights(
     occluders: &[CollectedOccluder],
 ) {
     for contribution in plan {
-        for light in &contribution.point_lights {
+        for light in &contribution.lights {
             let target_layers: Vec<_> = match contribution.contribution {
                 RoomLightingContribution::Background => visible_layers
                     .iter()
                     .copied()
                     .filter(|target_layer| {
                         light_scope_affects_layer(
-                            light.scope,
+                            light.settings.layer_scope,
                             light.owner_layer,
                             *target_layer,
                             visible_layers,
@@ -237,7 +306,7 @@ pub(crate) fn route_occluders_to_lights(
                     .collect(),
                 RoomLightingContribution::Layer(target_layer) => {
                     if light_scope_affects_layer(
-                        light.scope,
+                        light.settings.layer_scope,
                         light.owner_layer,
                         target_layer,
                         visible_layers,
@@ -252,7 +321,7 @@ pub(crate) fn route_occluders_to_lights(
             let Some(light_occlusion) = contribution
                 .occlusion_sets
                 .iter_mut()
-                .find(|entry| entry.light_entity == light.entity)
+                .find(|entry| entry.light == light.id())
             else {
                 continue;
             };
@@ -284,3 +353,6 @@ pub(crate) fn route_occluders_to_lights(
 #[cfg(test)]
 #[path = "tests/room_layer_rendering_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "tests/routed_light_routing_tests.rs"]
+mod routed_light_routing_tests;

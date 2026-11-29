@@ -1,4 +1,4 @@
-use bishop::{Text, prelude::{Rect, WgpuContext}};
+use bishop::{Text, prelude::{Rect, Vec2, WgpuContext}};
 use widgets::{
     InputCommit, NumberInput, Slider, SliderState, Widget, WidgetId,
     constants::{colors, layout},
@@ -118,6 +118,59 @@ pub(crate) fn draw_integer_slider(
         current
     };
     (value.clamp(min, max), input_changed || slider_changed)
+}
+
+pub(crate) fn draw_nonnegative_float_input(
+    ctx: &mut WgpuContext,
+    blocked: bool,
+    rect: Rect,
+    y: f32,
+    input_id: WidgetId,
+    current: f32,
+) -> (f32, bool) {
+    let current = if current.is_finite() { current.max(0.0) } else { 0.0 };
+    let (value, commit) = NumberInput::new(input_id, field_rect(rect, y), current)
+        .min(0.0)
+        .blocked(blocked)
+        .show(ctx);
+    let active = input_active(commit);
+    if active && value.is_finite() {
+        (value.max(0.0), true)
+    } else {
+        (current, false)
+    }
+}
+
+pub(crate) fn draw_vector2_input(
+    ctx: &mut WgpuContext,
+    blocked: bool,
+    rect: Rect,
+    y: f32,
+    input_ids: (WidgetId, WidgetId),
+    current: Vec2,
+) -> (Vec2, bool) {
+    let field = field_rect(rect, y);
+    let gap = NUMERIC_SLIDER_GAP;
+    let input_width = ((field.w - gap).max(0.0)) / 2.0;
+    let x_rect = Rect::new(field.x, y, input_width, FIELD_HEIGHT);
+    let y_rect = Rect::new(field.x + input_width + gap, y, input_width, FIELD_HEIGHT);
+    let current_x = if current.x.is_finite() { current.x } else { 0.0 };
+    let current_y = if current.y.is_finite() { current.y } else { 0.0 };
+    let (x, x_commit) = NumberInput::new(input_ids.0, x_rect, current_x)
+        .blocked(blocked)
+        .show(ctx);
+    let (y_value, y_commit) = NumberInput::new(input_ids.1, y_rect, current_y)
+        .blocked(blocked)
+        .show(ctx);
+    let x_active = input_active(x_commit) && x.is_finite();
+    let y_active = input_active(y_commit) && y_value.is_finite();
+    (
+        Vec2::new(
+            if x_active { x } else { current_x },
+            if y_active { y_value } else { current_y },
+        ),
+        x_active || y_active,
+    )
 }
 
 pub(crate) fn input_active(commit: InputCommit) -> bool {

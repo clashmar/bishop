@@ -1,11 +1,11 @@
-use crate::ecs::components::point_light::PointLightLayerScope;
+use crate::ecs::components::lights::LightingLayerScope;
 use crate::ecs::components::shape::Shape2D;
 use bishop::types::Vec2;
 use ecs_component::ecs_component;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 
-/// Entity component that opts into blocking direct point light.
+/// Entity component that opts into blocking direct light.
 #[ecs_component]
 #[serde_as]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -13,15 +13,15 @@ use serde_with::serde_as;
 pub struct Occluder {
     /// Selects the displayed visual alpha mask or independent geometry.
     pub source: OccluderSource,
-    /// Selects the layers whose point-light contributions this blocks.
-    pub layer_scope: PointLightLayerScope,
+    /// Selects the layers whose direct-light contributions this blocks.
+    pub layer_scope: LightingLayerScope,
 }
 
 impl Default for Occluder {
     fn default() -> Self {
         Self {
             source: OccluderSource::default(),
-            layer_scope: PointLightLayerScope::default(),
+            layer_scope: LightingLayerScope::default(),
         }
     }
 }
@@ -101,7 +101,7 @@ mod tests {
     use super::{Occluder, OccluderSource};
     use crate::ecs::components::shape::Shape2D;
     use crate::ecs::component_registry::COMPONENTS;
-    use crate::ecs::{comp_type_name, PointLightLayerScope};
+    use crate::ecs::{comp_type_name, LightingLayerScope};
     use bishop::prelude::vec2;
 
     #[test]
@@ -109,7 +109,7 @@ mod tests {
         let occluder = Occluder::default();
 
         assert_eq!(occluder.source, OccluderSource::DisplayedVisualAlpha);
-        assert_eq!(occluder.layer_scope, PointLightLayerScope::OwningLayer);
+        assert_eq!(occluder.layer_scope, LightingLayerScope::OwningLayer);
     }
 
     #[test]
@@ -122,7 +122,7 @@ mod tests {
                 },
                 offset: vec2(-2.0, 4.0),
             },
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            layer_scope: LightingLayerScope::AllVisibleLayers,
         };
 
         let serialized = ron::to_string(&occluder).unwrap();
@@ -135,7 +135,7 @@ mod tests {
     fn occluder_when_round_tripped_then_preserves_tile_cell_source_and_layer_scope() {
         let occluder = Occluder {
             source: OccluderSource::TileCell,
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            layer_scope: LightingLayerScope::AllVisibleLayers,
         };
 
         let Ok(serialized) = ron::to_string(&occluder) else {

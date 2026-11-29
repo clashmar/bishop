@@ -1,6 +1,6 @@
 use super::*;
 use engine_core::ecs::{
-    AudioSource, Cover, CoverMode, Occluder, OccluderSource, PointLightLayerScope,
+    AudioSource, Cover, CoverMode, Occluder, OccluderSource, LightingLayerScope,
 };
 use engine_core::worlds::{
     BackRoomLayer, InteriorZone, InteriorZoneBounds, InteriorZoneId, InteriorZoneScope,
@@ -126,7 +126,7 @@ fn game_save_load_when_tile_registry_exists_then_loaded_registry_preserves_next_
     let mut game = create_new_game(test_game.name().to_string());
     let occluder = Occluder {
         source: OccluderSource::TileCell,
-        layer_scope: PointLightLayerScope::AllVisibleLayers,
+        layer_scope: LightingLayerScope::AllVisibleLayers,
     };
     let expected_occluder = tile_definition_component_snapshot(occluder);
     let tile_id = game.tile_registry.insert(TileDef {

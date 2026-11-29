@@ -1,20 +1,20 @@
 use super::{
     LayerLightingBuffer, LightingFailure, LightingFallback, PointLightFailureAction,
-    RoomLightingContribution, GlowPassParams, GlowVisual, RoutedGlow, RoutedPointLight,
-    alternate_lighting_buffer, build_room_lighting_plan, fallback_for_lighting_failure,
-    point_light_failure_action, route_occluders_to_lights,
+    LightSourceId, LightSourceKind, RoomLightingContribution, GlowPassParams, GlowVisual,
+    RoutedGlow, RoutedLight, RoutedLightKind, alternate_lighting_buffer,
+    build_room_lighting_plan, fallback_for_lighting_failure, point_light_failure_action,
+    route_occluders_to_lights,
 };
-use crate::ecs::{Ecs, Entity, PointLightLayerScope};
+use crate::ecs::{Ecs, Entity, LightSettings, LightingLayerScope, ShadowSettings};
 use crate::rendering::occlusion::{CollectedOccluder, OccluderRenderSource};
 use bishop::prelude::Rect;
 use crate::worlds::RoomLayer;
-use bishop::prelude::PointLightPassParams;
 
 fn new_entity(ecs: &mut Ecs) -> Entity {
     ecs.create_entity().finish()
 }
 
-fn routed_glow(entity: Entity, owner_layer: RoomLayer, scope: PointLightLayerScope) -> RoutedGlow {
+fn routed_glow(entity: Entity, owner_layer: RoomLayer, scope: LightingLayerScope) -> RoutedGlow {
     RoutedGlow {
         entity,
         owner_layer,
@@ -27,7 +27,7 @@ fn routed_glow(entity: Entity, owner_layer: RoomLayer, scope: PointLightLayerSco
 fn routed_occluder(
     entity: Entity,
     owner_layer: RoomLayer,
-    scope: PointLightLayerScope,
+    scope: LightingLayerScope,
 ) -> CollectedOccluder {
     CollectedOccluder {
         entity,
@@ -39,21 +39,29 @@ fn routed_occluder(
     }
 }
 
-fn routed_light(entity: Entity, owner_layer: RoomLayer, scope: PointLightLayerScope) -> RoutedPointLight {
-    RoutedPointLight {
+fn routed_light(entity: Entity, owner_layer: RoomLayer, scope: LightingLayerScope) -> RoutedLight {
+    RoutedLight {
         entity,
         owner_layer,
-        scope,
-        params: PointLightPassParams {
-            center: [0.0, 0.0],
-            color: [1.0, 1.0, 1.0],
-            intensity: 1.0,
+        settings: LightSettings {
+            layer_scope: scope,
+            ..Default::default()
+        },
+        pixel_size: 1.0,
+        pixel_grid_origin: [0.0, 0.0],
+        shadow: ShadowSettings::default(),
+        kind: RoutedLightKind::Point {
+            center: bishop::prelude::Vec2::ZERO,
             radius: 8.0,
             attenuation: 1.0,
-            pixelated: false,
-            pixel_size: 1.0,
-            pixel_grid_origin: [0.0, 0.0],
         },
+    }
+}
+
+fn point_light_id(entity: Entity) -> LightSourceId {
+    LightSourceId {
+        entity,
+        kind: LightSourceKind::Point,
     }
 }
 
@@ -70,7 +78,7 @@ fn room_lighting_plan_keeps_background_and_visible_layer_order() {
             RoomLightingContribution::Layer(RoomLayer::Front),
         ],
     );
-    assert!(plan.iter().all(|entry| entry.point_lights.is_empty()));
+    assert!(plan.iter().all(|entry| entry.lights.is_empty()));
     assert!(plan.iter().all(|entry| entry.glows.is_empty()));
 }
 
@@ -81,26 +89,26 @@ fn room_lighting_plan_routes_visible_lights_to_flat_background() {
     let back_cross_layer = new_entity(&mut ecs);
     let front_owning = new_entity(&mut ecs);
     let lights = [
-        routed_light(back_owning, RoomLayer::Back, PointLightLayerScope::OwningLayer),
-        routed_light(back_cross_layer, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
-        routed_light(front_owning, RoomLayer::Front, PointLightLayerScope::OwningLayer),
+        routed_light(back_owning, RoomLayer::Back, LightingLayerScope::OwningLayer),
+        routed_light(back_cross_layer, RoomLayer::Back, LightingLayerScope::AllVisibleLayers),
+        routed_light(front_owning, RoomLayer::Front, LightingLayerScope::OwningLayer),
     ];
 
     let plan = build_room_lighting_plan(&[RoomLayer::Back, RoomLayer::Front], &lights, &[], false);
     assert_eq!(
-        plan[0].point_lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        plan[0].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
         vec![back_owning, back_cross_layer, front_owning],
         "the unlayered background receives all lights from visible owner layers",
     );
 
     let front_only_plan = build_room_lighting_plan(&[RoomLayer::Front], &lights, &[], false);
     assert_eq!(
-        front_only_plan[0].point_lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        front_only_plan[0].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
         vec![front_owning],
         "lights owned by hidden layers do not illuminate the background",
     );
     assert_eq!(
-        front_only_plan[1].point_lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        front_only_plan[1].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
         vec![front_owning],
         "the owning-layer scope remains unchanged for the front layer",
     );
@@ -114,27 +122,27 @@ fn room_lighting_plan_routes_lights_only_to_selected_visible_layers() {
     let hidden_owner = new_entity(&mut ecs);
     let visible_layers = [RoomLayer::Back, RoomLayer::Front];
     let lights = [
-        routed_light(back_only, RoomLayer::Back, PointLightLayerScope::OwningLayer),
-        routed_light(cross_layer, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
-        routed_light(hidden_owner, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
+        routed_light(back_only, RoomLayer::Back, LightingLayerScope::OwningLayer),
+        routed_light(cross_layer, RoomLayer::Back, LightingLayerScope::AllVisibleLayers),
+        routed_light(hidden_owner, RoomLayer::Back, LightingLayerScope::AllVisibleLayers),
     ];
 
     let plan = build_room_lighting_plan(&visible_layers, &lights[..2], &[], false);
 
     assert_eq!(
-        plan[1].point_lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        plan[1].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
         vec![back_only, cross_layer],
         "back receives its owning-layer light and the explicitly cross-layer light",
     );
     assert_eq!(
-        plan[2].point_lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        plan[2].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
         vec![cross_layer],
         "front receives only the explicitly cross-layer light",
     );
 
     let hidden_back_plan = build_room_lighting_plan(&[RoomLayer::Front], &lights, &[], false);
     assert_eq!(hidden_back_plan.len(), 2);
-    assert!(hidden_back_plan[1].point_lights.is_empty());
+    assert!(hidden_back_plan[1].lights.is_empty());
 }
 
 #[test]
@@ -149,57 +157,57 @@ fn room_lighting_plan_routes_occluders_by_visible_layer_and_scope_for_each_light
     let hidden_occluder = new_entity(&mut ecs);
     let visible_layers = [RoomLayer::Back, RoomLayer::Front];
     let lights = [
-        routed_light(back_owning_light, RoomLayer::Back, PointLightLayerScope::OwningLayer),
-        routed_light(back_cross_layer_light, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
-        routed_light(front_owning_light, RoomLayer::Front, PointLightLayerScope::OwningLayer),
+        routed_light(back_owning_light, RoomLayer::Back, LightingLayerScope::OwningLayer),
+        routed_light(back_cross_layer_light, RoomLayer::Back, LightingLayerScope::AllVisibleLayers),
+        routed_light(front_owning_light, RoomLayer::Front, LightingLayerScope::OwningLayer),
     ];
     let occluders = [
-        routed_occluder(back_owning_occluder, RoomLayer::Back, PointLightLayerScope::OwningLayer),
-        routed_occluder(back_cross_layer_occluder, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
-        routed_occluder(front_owning_occluder, RoomLayer::Front, PointLightLayerScope::OwningLayer),
-        routed_occluder(hidden_occluder, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
+        routed_occluder(back_owning_occluder, RoomLayer::Back, LightingLayerScope::OwningLayer),
+        routed_occluder(back_cross_layer_occluder, RoomLayer::Back, LightingLayerScope::AllVisibleLayers),
+        routed_occluder(front_owning_occluder, RoomLayer::Front, LightingLayerScope::OwningLayer),
+        routed_occluder(hidden_occluder, RoomLayer::Back, LightingLayerScope::AllVisibleLayers),
     ];
     let mut plan = build_room_lighting_plan(&visible_layers, &lights, &[], false);
     route_occluders_to_lights(&mut plan, &visible_layers, &occluders[..3]);
 
     assert_eq!(
-        plan[0].occluders_for_light(back_owning_light)
+        plan[0].occluders_for_light(point_light_id(back_owning_light))
             .iter()
             .map(|occluder| occluder.entity)
             .collect::<Vec<_>>(),
         vec![back_owning_occluder, back_cross_layer_occluder],
     );
     assert_eq!(
-        plan[0].occluders_for_light(back_cross_layer_light)
+        plan[0].occluders_for_light(point_light_id(back_cross_layer_light))
             .iter()
             .map(|occluder| occluder.entity)
             .collect::<Vec<_>>(),
         vec![back_owning_occluder, back_cross_layer_occluder, front_owning_occluder],
     );
     assert_eq!(
-        plan[1].occluders_for_light(back_owning_light)
+        plan[1].occluders_for_light(point_light_id(back_owning_light))
             .iter()
             .map(|occluder| occluder.entity)
             .collect::<Vec<_>>(),
         vec![back_owning_occluder, back_cross_layer_occluder],
     );
     assert_eq!(
-        plan[1].occluders_for_light(back_cross_layer_light)
+        plan[1].occluders_for_light(point_light_id(back_cross_layer_light))
             .iter()
             .map(|occluder| occluder.entity)
             .collect::<Vec<_>>(),
         vec![back_owning_occluder, back_cross_layer_occluder],
     );
-    assert!(plan[1].occluders_for_light(front_owning_light).is_empty());
+    assert!(plan[1].occluders_for_light(point_light_id(front_owning_light)).is_empty());
     assert_eq!(
-        plan[2].occluders_for_light(back_cross_layer_light)
+        plan[2].occluders_for_light(point_light_id(back_cross_layer_light))
             .iter()
             .map(|occluder| occluder.entity)
             .collect::<Vec<_>>(),
         vec![back_cross_layer_occluder, front_owning_occluder],
     );
     assert_eq!(
-        plan[2].occluders_for_light(front_owning_light)
+        plan[2].occluders_for_light(point_light_id(front_owning_light))
             .iter()
             .map(|occluder| occluder.entity)
             .collect::<Vec<_>>(),
@@ -210,13 +218,13 @@ fn room_lighting_plan_routes_occluders_by_visible_layer_and_scope_for_each_light
     route_occluders_to_lights(&mut front_only_plan, &[RoomLayer::Front], &occluders);
     assert_eq!(
         front_only_plan[1]
-            .occluders_for_light(front_owning_light)
+            .occluders_for_light(point_light_id(front_owning_light))
             .iter()
             .map(|occluder| occluder.entity)
             .collect::<Vec<_>>(),
         vec![front_owning_occluder],
     );
-    assert!(front_only_plan[1].occluders_for_light(back_cross_layer_light).is_empty());
+    assert!(front_only_plan[1].occluders_for_light(point_light_id(back_cross_layer_light)).is_empty());
 }
 
 #[test]
@@ -226,9 +234,9 @@ fn room_lighting_plan_routes_glows_by_visible_layer_scope() {
     let back_cross_layer = new_entity(&mut ecs);
     let front_owning = new_entity(&mut ecs);
     let glows = [
-        routed_glow(back_owning, RoomLayer::Back, PointLightLayerScope::OwningLayer),
-        routed_glow(back_cross_layer, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
-        routed_glow(front_owning, RoomLayer::Front, PointLightLayerScope::OwningLayer),
+        routed_glow(back_owning, RoomLayer::Back, LightingLayerScope::OwningLayer),
+        routed_glow(back_cross_layer, RoomLayer::Back, LightingLayerScope::AllVisibleLayers),
+        routed_glow(front_owning, RoomLayer::Front, LightingLayerScope::OwningLayer),
     ];
 
     let plan = build_room_lighting_plan(
@@ -268,8 +276,8 @@ fn room_lighting_plan_sorts_glow_ids_independently_of_input_order() {
     let first = new_entity(&mut ecs);
     let second = new_entity(&mut ecs);
     let glows = [
-        routed_glow(second, RoomLayer::Front, PointLightLayerScope::OwningLayer),
-        routed_glow(first, RoomLayer::Front, PointLightLayerScope::OwningLayer),
+        routed_glow(second, RoomLayer::Front, LightingLayerScope::OwningLayer),
+        routed_glow(first, RoomLayer::Front, LightingLayerScope::OwningLayer),
     ];
 
     let plan = build_room_lighting_plan(&[RoomLayer::Front], &[], &glows, false);
@@ -283,14 +291,14 @@ fn room_lighting_plan_sorts_glow_ids_independently_of_input_order() {
 #[test]
 fn editor_door_ghosts_are_planned_as_an_unlit_top_overlay() {
     let mut ecs = Ecs::default();
-    let glow = routed_glow(new_entity(&mut ecs), RoomLayer::Back, PointLightLayerScope::AllVisibleLayers);
+    let glow = routed_glow(new_entity(&mut ecs), RoomLayer::Back, LightingLayerScope::AllVisibleLayers);
     let plan = build_room_lighting_plan(&[RoomLayer::Back], &[], &[glow], true);
 
     assert_eq!(
         plan.last().map(|entry| entry.contribution),
         Some(RoomLightingContribution::DoorGhosts),
     );
-    assert!(plan.last().is_some_and(|entry| entry.point_lights.is_empty()));
+    assert!(plan.last().is_some_and(|entry| entry.lights.is_empty()));
     assert!(plan.last().is_some_and(|entry| entry.glows.is_empty()));
 }
 
@@ -356,14 +364,14 @@ fn room_lighting_plan_sorts_light_ids_independently_of_input_order() {
     let first = new_entity(&mut ecs);
     let second = new_entity(&mut ecs);
     let lights = [
-        routed_light(second, RoomLayer::Front, PointLightLayerScope::OwningLayer),
-        routed_light(first, RoomLayer::Front, PointLightLayerScope::OwningLayer),
+        routed_light(second, RoomLayer::Front, LightingLayerScope::OwningLayer),
+        routed_light(first, RoomLayer::Front, LightingLayerScope::OwningLayer),
     ];
 
     let plan = build_room_lighting_plan(&[RoomLayer::Front], &lights, &[], false);
 
     assert_eq!(
-        plan[1].point_lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        plan[1].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
         vec![first, second],
     );
 }

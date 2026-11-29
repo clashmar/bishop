@@ -203,7 +203,7 @@ fn tile_definition_commands_when_updated_then_undo_and_redo_preserve_tile_occlud
 
     let occluder = Occluder {
         source: OccluderSource::TileCell,
-        layer_scope: PointLightLayerScope::AllVisibleLayers,
+        layer_scope: LightingLayerScope::AllVisibleLayers,
     };
     let expected_occluder = tile_definition_component_snapshot(occluder);
     let (tile_id, before, after) = with_editor(|editor| {

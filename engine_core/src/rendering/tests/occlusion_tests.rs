@@ -1,7 +1,7 @@
 use bishop::prelude::{Rect, Vec2, vec2};
 use crate::assets::SpriteManager;
 use crate::ecs::{
-    CurrentFrame, Ecs, Occluder, OccluderSource, Player, PlayerProxy, PointLightLayerScope,
+    CurrentFrame, Ecs, Occluder, OccluderSource, Player, PlayerProxy, LightingLayerScope,
     SpriteId, TilePlacement, Transform,
 };
 use crate::rendering::occlusion::{OccluderRenderSource, alpha_blocks};
@@ -146,7 +146,7 @@ fn geometry_occluder_uses_entity_pivot_and_world_offset() {
                 },
                 offset: vec2(2.0, 3.0),
             },
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            layer_scope: LightingLayerScope::AllVisibleLayers,
         })
         .with_current_room_layer(room_id, RoomLayer::Front)
         .finish();
@@ -230,14 +230,14 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
         sprite_id: SpriteId(1),
         components: vec![tile_definition_component_snapshot(Occluder {
             source: OccluderSource::TileCell,
-            layer_scope: PointLightLayerScope::OwningLayer,
+            layer_scope: LightingLayerScope::OwningLayer,
         })],
     });
     let cross_layer_id = registry.insert(TileDef {
         sprite_id: SpriteId(2),
         components: vec![tile_definition_component_snapshot(Occluder {
             source: OccluderSource::TileCell,
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            layer_scope: LightingLayerScope::AllVisibleLayers,
         })],
     });
     let invalid_geometry_id = registry.insert(TileDef {
@@ -247,7 +247,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
                 shape: crate::ecs::Shape2D::default(),
                 offset: Vec2::ZERO,
             },
-            layer_scope: PointLightLayerScope::OwningLayer,
+            layer_scope: LightingLayerScope::OwningLayer,
         })],
     });
     let invalid_alpha_id = registry.insert(TileDef {
@@ -265,7 +265,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
         .with(TilePlacement::new(tile_cell_id, 3, 2))
         .with(Occluder {
             source: OccluderSource::TileCell,
-            layer_scope: PointLightLayerScope::OwningLayer,
+            layer_scope: LightingLayerScope::OwningLayer,
         })
         .finish();
     let second = ecs
@@ -274,7 +274,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
         .with(TilePlacement::new(cross_layer_id, 5, 4))
         .with(Occluder {
             source: OccluderSource::TileCell,
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            layer_scope: LightingLayerScope::AllVisibleLayers,
         })
         .finish();
     let invalid_non_tile = ecs

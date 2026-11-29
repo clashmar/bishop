@@ -9,7 +9,7 @@ use engine_core::ecs::inspector::factory::ModuleFactoryEntry;
 use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::ecs::inspector::module::{CollapsibleComponentModule, InspectorModule};
 use engine_core::ecs::{
-    Collider, Ecs, Entity, Occluder, OccluderSource, PointLightLayerScope, Shape2D,
+    Collider, Ecs, Entity, Occluder, OccluderSource, LightingLayerScope, Shape2D,
     ShapeDimension, TilePlacement,
 };
 use engine_core::game::GameCtxMut;
@@ -190,7 +190,7 @@ impl InspectorModule for OccluderModule {
             self.layer_scope_id,
             field_rect_with_label_width(rect, y, SCOPE_LABEL_WIDTH),
             &occluder.layer_scope.to_string(),
-            &PointLightLayerScope::ALL,
+            &LightingLayerScope::ALL,
             |scope| scope.to_string(),
         )
         .suppressed(blocked)

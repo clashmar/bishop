@@ -4,13 +4,15 @@ use bishop::prelude::{
     AmbientPassParams, BishopContext, Camera2D, Color, PointLightPassParams, Rect, Vec2, Vec3,
 };
 use crate::assets::SpriteManager;
-use crate::ecs::{Ecs, Entity, LayerDoor, PointLightStyle, Shape2D};
+use crate::ecs::{Ecs, Entity, LayerDoor, LightStyle, Shape2D};
 use crate::game::GameCtxMut;
 use crate::rendering::helpers::{RoomVisibilityContext, world_rect_to_screen};
 use crate::rendering::lighting::{
     GlowPassParams, GlowVisual, ambient_multiplier, light_scope_affects_layer,
-    point_light_affects_layer, point_light_attenuation, point_light_pixel_size_in_target,
+    light_pixel_size_in_target,
 };
+#[cfg(test)]
+use crate::rendering::lighting::point_light_affects_layer;
 use crate::rendering::render_system_wgpu::RenderSystem;
 use crate::rendering::renderable::draw_emission_mask;
 use crate::rendering::room_composition::{RoomCompositionContext, RoomRenderState};
@@ -21,10 +23,10 @@ use crate::rendering::room_layer_draw::{
 #[cfg(test)]
 use crate::rendering::room_layer_draw::collect_interpolated_room_layer_maps;
 use crate::rendering::occlusion::OccluderRenderSource;
-use crate::rendering::point_light_rendering::apply_point_lights;
+use crate::rendering::light_rendering::{apply_routed_lights, prepare_routed_lights};
 use crate::rendering::room_layer_rendering::{
     ContributionLightingPlan, LayerLightingBuffer, RoomLightingContribution, RoutedGlow,
-    RoutedOccluder, RoutedPointLight, build_room_lighting_plan, route_occluders_to_lights,
+    RoutedOccluder, build_room_lighting_plan, route_occluders_to_lights,
 };
 use crate::tiles::{TileRegistry, draw_room_tile_placements};
 use crate::worlds::{LayerCompositionMode, RoomLayer, RoomLayers, RoomVariant};
@@ -182,65 +184,6 @@ pub fn render_room<C: BishopContext>(
     }
 }
 
-fn prepare_routed_lights(
-    render_cam: &Camera2D,
-    target_width: f32,
-    target_height: f32,
-    world_to_target_scale: f32,
-    pixel_grid_origin: Vec2,
-    visible_layers: &[RoomLayer],
-    layer_maps: &CollectedRoomLayerMaps<'_>,
-) -> Vec<RoutedPointLight> {
-    let mut lights = Vec::new();
-    for &owner_layer in visible_layers {
-        for layer_data in layer_maps.for_layer(owner_layer).values() {
-            for (entity, light, world_position) in &layer_data.lighting.point_lights {
-                let has_visible_target = visible_layers.iter().any(|target_layer| {
-                    point_light_affects_layer(light, owner_layer, *target_layer, visible_layers)
-                });
-                let radius = finite_nonnegative(light.radius, 0.0);
-                let intensity = finite_nonnegative(light.intensity, 0.0);
-                if !world_position.is_finite()
-                    || !has_visible_target
-                    || point_light_attenuation(0.0, radius, light.attenuation) <= 0.0
-                    || intensity <= 0.0
-                {
-                    continue;
-                }
-                let center = render_cam.world_to_screen(*world_position, target_width, target_height);
-                let radius_edge = render_cam.world_to_screen(
-                    *world_position + Vec2::new(radius, 0.0),
-                    target_width,
-                    target_height,
-                );
-                lights.push(RoutedPointLight {
-                    entity: *entity,
-                    owner_layer,
-                    scope: light.layer_scope,
-                    params: PointLightPassParams {
-                        center: [center.x, center.y],
-                        color: [
-                            finite_nonnegative(light.color.x, 0.0),
-                            finite_nonnegative(light.color.y, 0.0),
-                            finite_nonnegative(light.color.z, 0.0),
-                        ],
-                        intensity,
-                        radius: center.distance(radius_edge),
-                        attenuation: finite_nonnegative(light.attenuation, 1.0),
-                        pixelated: light.style == PointLightStyle::Pixel,
-                        pixel_size: point_light_pixel_size_in_target(
-                            light.pixel_size,
-                            world_to_target_scale,
-                        ),
-                        pixel_grid_origin: [pixel_grid_origin.x, pixel_grid_origin.y],
-                    },
-                });
-            }
-        }
-    }
-    lights
-}
-
 fn prepare_routed_glows(
     render_cam: &Camera2D,
     target_width: f32,
@@ -256,22 +199,27 @@ fn prepare_routed_glows(
     for &owner_layer in visible_layers {
         for layer_data in layer_maps.for_layer(owner_layer).values() {
             for collected in &layer_data.lighting.glows {
-                let glow = collected.glow;
+                let mut settings = collected.glow.settings;
+                settings.normalize();
                 let has_visible_target = visible_layers.iter().any(|target_layer| {
                     light_scope_affects_layer(
-                        glow.layer_scope,
+                        settings.layer_scope,
                         owner_layer,
                         *target_layer,
                         visible_layers,
                     )
                 });
-                let intensity = finite_clamped(glow.intensity, 0.0, 20.0, 1.0);
+                let intensity = settings.intensity;
                 if !has_visible_target || intensity <= 0.0 {
                     continue;
                 }
 
-                let halo_spread = finite_clamped(glow.halo_spread, 0.0, 256.0, 16.0)
-                    * world_to_target_scale;
+                let halo_spread = finite_clamped(
+                    collected.glow.halo_spread,
+                    0.0,
+                    256.0,
+                    16.0,
+                ) * world_to_target_scale;
                 if !glow_source_visible_with_halo(
                     render_cam,
                     collected.source.destination,
@@ -285,18 +233,14 @@ fn prepare_routed_glows(
                 glows.push(RoutedGlow {
                     entity: collected.entity,
                     owner_layer,
-                    scope: glow.layer_scope,
+                    scope: settings.layer_scope,
                     params: GlowPassParams {
-                        color: [
-                            finite_clamped(glow.color.x, 0.0, 1.0, 1.0),
-                            finite_clamped(glow.color.y, 0.0, 1.0, 1.0),
-                            finite_clamped(glow.color.z, 0.0, 1.0, 1.0),
-                        ],
+                        color: [settings.color.x, settings.color.y, settings.color.z],
                         intensity,
                         halo_spread,
-                        pixelated: glow.style == PointLightStyle::Pixel,
-                        pixel_size: point_light_pixel_size_in_target(
-                            glow.pixel_size.clamp(1, 16),
+                        pixelated: settings.style == LightStyle::Pixel,
+                        pixel_size: light_pixel_size_in_target(
+                            settings.pixel_size,
                             world_to_target_scale,
                         ),
                         pixel_grid_origin: [pixel_grid_origin.x, pixel_grid_origin.y],
@@ -601,14 +545,14 @@ fn render_room_contributions<C: BishopContext>(
             }
         };
 
-        let (mut illumination_source, point_lights_succeeded) = apply_point_lights(
+        let (mut illumination_source, lights_succeeded) = apply_routed_lights(
             ctx,
             render_system,
             entry,
             illumination_source,
             |ctx, occluders, params| room_draw.draw_occluders(ctx, occluders, params),
         );
-        if !point_lights_succeeded {
+        if !lights_succeeded {
             lighting_succeeded = false;
             continue;
         }
@@ -677,6 +621,9 @@ mod lighting_tests;
 #[cfg(test)]
 #[path = "tests/layer_collection_tests.rs"]
 mod layer_collection_tests;
+#[cfg(test)]
+#[path = "tests/routed_light_collection_tests.rs"]
+mod routed_light_collection_tests;
 #[cfg(test)]
 #[path = "tests/layer_visibility_tests.rs"]
 mod layer_visibility_tests;
