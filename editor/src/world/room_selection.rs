@@ -1,3 +1,7 @@
+use crate::shared::selection::{
+    box_selection_drag_started, rect_from_two_points, rects_intersect,
+};
+use bishop::prelude::{Rect, Vec2};
 use engine_core::worlds::RoomId;
 use std::collections::HashSet;
 
@@ -54,6 +58,40 @@ impl RoomSelection {
         Some(target)
     }
 
+    pub(super) fn apply_marquee(
+        &mut self,
+        start_world: Vec2,
+        end_world: Vec2,
+        start_screen: Vec2,
+        end_screen: Vec2,
+        room_bounds: &[(RoomId, Rect)],
+        additive: bool,
+    ) -> bool {
+        if !box_selection_drag_started(start_screen, end_screen) {
+            return false;
+        }
+
+        let marquee = rect_from_two_points(start_world, end_world);
+        let hits: Vec<RoomId> = room_bounds
+            .iter()
+            .filter(|(_, bounds)| rects_intersect(marquee, *bounds))
+            .map(|(room_id, _)| *room_id)
+            .collect();
+        if !additive {
+            self.clear();
+        }
+        self.add_all_with_minimum_primary(&hits)
+    }
+
+    pub(super) fn add_all_with_minimum_primary(&mut self, room_ids: &[RoomId]) -> bool {
+        let Some(primary) = room_ids.iter().copied().min() else {
+            return false;
+        };
+        self.selected.extend(room_ids.iter().copied());
+        self.primary = Some(primary);
+        true
+    }
+
     pub(super) fn toggle(&mut self, room_id: RoomId) {
         if self.selected.remove(&room_id) {
             if self.primary == Some(room_id) {
@@ -83,6 +121,7 @@ impl RoomSelection {
 #[cfg(test)]
 mod tests {
     use super::RoomSelection;
+    use bishop::prelude::{Rect, Vec2};
     use engine_core::worlds::RoomId;
     use std::collections::HashSet;
 
@@ -202,5 +241,133 @@ mod tests {
         assert_eq!(selection.cycle_primary(&[], true), None);
         assert_eq!(selection.primary(), Some(selected));
         assert!(selection.contains(selected));
+    }
+
+    #[test]
+    fn apply_marquee_replaces_selection_with_intersecting_rooms() {
+        let mut selection = RoomSelection::default();
+        let existing = RoomId(9);
+        let first_hit = RoomId(3);
+        let second_hit = RoomId(2);
+        selection.select_only(existing);
+        let room_bounds = [
+            (first_hit, Rect::new(20.0, 20.0, 40.0, 40.0)),
+            (second_hit, Rect::new(45.0, 45.0, 30.0, 30.0)),
+            (RoomId(4), Rect::new(100.0, 100.0, 30.0, 30.0)),
+        ];
+
+        let applied = selection.apply_marquee(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(50.0, 50.0),
+            Vec2::new(0.0, 0.0),
+            Vec2::new(20.0, 20.0),
+            &room_bounds,
+            false,
+        );
+
+        assert!(applied);
+        assert!(!selection.contains(existing));
+        assert!(selection.contains(first_hit));
+        assert!(selection.contains(second_hit));
+        assert_eq!(selection.primary(), Some(second_hit));
+    }
+
+    #[test]
+    fn apply_marquee_adds_hits_without_toggling_existing_rooms_off() {
+        let mut selection = RoomSelection::default();
+        let existing_hit = RoomId(1);
+        let added_hit = RoomId(2);
+        selection.select_only(existing_hit);
+        selection.toggle(RoomId(9));
+        let room_bounds = [
+            (existing_hit, Rect::new(0.0, 0.0, 20.0, 20.0)),
+            (added_hit, Rect::new(20.0, 0.0, 20.0, 20.0)),
+        ];
+
+        let applied = selection.apply_marquee(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(40.0, 20.0),
+            Vec2::new(0.0, 0.0),
+            Vec2::new(20.0, 20.0),
+            &room_bounds,
+            true,
+        );
+
+        assert!(applied);
+        assert!(selection.contains(existing_hit));
+        assert!(selection.contains(added_hit));
+        assert_eq!(selection.primary(), Some(existing_hit));
+    }
+
+    #[test]
+    fn apply_marquee_uses_screen_threshold_and_direction_independent_bounds() {
+        let mut selection = RoomSelection::default();
+        let hit = RoomId(1);
+        let room_bounds = [(hit, Rect::new(10.0, 10.0, 20.0, 20.0))];
+
+        let too_short = selection.apply_marquee(
+            Vec2::new(30.0, 30.0),
+            Vec2::new(0.0, 0.0),
+            Vec2::new(30.0, 30.0),
+            Vec2::new(34.0, 30.0),
+            &room_bounds,
+            false,
+        );
+        assert!(!too_short);
+        assert!(!selection.contains(hit));
+
+        let applied = selection.apply_marquee(
+            Vec2::new(30.0, 30.0),
+            Vec2::new(0.0, 0.0),
+            Vec2::new(30.0, 30.0),
+            Vec2::new(40.0, 30.0),
+            &room_bounds,
+            false,
+        );
+
+        assert!(applied);
+        assert!(selection.contains(hit));
+    }
+
+    #[test]
+    fn apply_empty_additive_marquee_preserves_selection() {
+        let mut selection = RoomSelection::default();
+        let selected = RoomId(1);
+        selection.select_only(selected);
+        let room_bounds = [(RoomId(2), Rect::new(100.0, 100.0, 20.0, 20.0))];
+
+        let applied = selection.apply_marquee(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(40.0, 40.0),
+            Vec2::new(0.0, 0.0),
+            Vec2::new(10.0, 10.0),
+            &room_bounds,
+            true,
+        );
+
+        assert!(!applied);
+        assert!(selection.contains(selected));
+        assert_eq!(selection.primary(), Some(selected));
+    }
+
+    #[test]
+    fn apply_empty_replacement_marquee_clears_selection() {
+        let mut selection = RoomSelection::default();
+        let selected = RoomId(1);
+        selection.select_only(selected);
+        let room_bounds = [(RoomId(2), Rect::new(100.0, 100.0, 20.0, 20.0))];
+
+        let applied = selection.apply_marquee(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(40.0, 40.0),
+            Vec2::new(0.0, 0.0),
+            Vec2::new(10.0, 10.0),
+            &room_bounds,
+            false,
+        );
+
+        assert!(!applied);
+        assert!(!selection.contains(selected));
+        assert_eq!(selection.primary(), None);
     }
 }
