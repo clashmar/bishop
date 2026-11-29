@@ -25,6 +25,22 @@ pub(crate) enum LightingFailure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PointLightFailureAction {
+    SkipLight,
+    AbortLighting,
+}
+
+pub(crate) fn point_light_failure_action(
+    has_visibility_mask: bool,
+) -> PointLightFailureAction {
+    if has_visibility_mask {
+        PointLightFailureAction::SkipLight
+    } else {
+        PointLightFailureAction::AbortLighting
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LightingFallback {
     CompositeUnlitContributions,
     DirectUnlitRoomRender,
@@ -98,12 +114,16 @@ pub(crate) struct LightOcclusionSet {
     pub(crate) occluders: Vec<RoutedOccluder>,
 }
 
-#[cfg(test)]
 impl ContributionLightingPlan {
-    pub(crate) fn occluders_for_light(&self, entity: Entity) -> &[RoutedOccluder] {
+    pub(crate) fn occlusion_set_for_light(&self, entity: Entity) -> Option<&LightOcclusionSet> {
         self.occlusion_sets
             .iter()
             .find(|entry| entry.light_entity == entity)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn occluders_for_light(&self, entity: Entity) -> &[RoutedOccluder] {
+        self.occlusion_set_for_light(entity)
             .map_or(&[], |entry| entry.occluders.as_slice())
     }
 }

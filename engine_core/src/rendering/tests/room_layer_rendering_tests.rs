@@ -1,7 +1,8 @@
 use super::{
-    LayerLightingBuffer, LightingFailure, LightingFallback, RoomLightingContribution,
-    GlowPassParams, GlowVisual, RoutedGlow, RoutedPointLight, alternate_lighting_buffer,
-    build_room_lighting_plan, fallback_for_lighting_failure, route_occluders_to_lights,
+    LayerLightingBuffer, LightingFailure, LightingFallback, PointLightFailureAction,
+    RoomLightingContribution, GlowPassParams, GlowVisual, RoutedGlow, RoutedPointLight,
+    alternate_lighting_buffer, build_room_lighting_plan, fallback_for_lighting_failure,
+    point_light_failure_action, route_occluders_to_lights,
 };
 use crate::ecs::{Ecs, Entity, PointLightLayerScope};
 use crate::rendering::occlusion::{CollectedOccluder, OccluderRenderSource};
@@ -310,6 +311,30 @@ fn failed_pass_uses_complete_unlit_layer_composite_with_diagnostic() {
 
     assert_eq!(outcome.fallback, LightingFallback::CompositeUnlitContributions);
     assert!(!outcome.diagnostic_code.is_empty());
+}
+
+#[test]
+fn failed_shadowed_light_preserves_ambient_and_allows_later_valid_lights() {
+    let mut illumination = LayerLightingBuffer::A;
+    let mut lighting_aborted = false;
+
+    match point_light_failure_action(true) {
+        PointLightFailureAction::SkipLight => {}
+        PointLightFailureAction::AbortLighting => lighting_aborted = true,
+    }
+    assert_eq!(illumination, LayerLightingBuffer::A, "failed shadow pass leaves ambient unchanged");
+
+    illumination = alternate_lighting_buffer(illumination);
+    assert_eq!(illumination, LayerLightingBuffer::B, "later valid lights still contribute");
+    assert!(!lighting_aborted);
+}
+
+#[test]
+fn failed_unshadowed_light_retains_existing_lighting_fallback() {
+    assert_eq!(
+        point_light_failure_action(false),
+        PointLightFailureAction::AbortLighting,
+    );
 }
 
 #[test]

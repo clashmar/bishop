@@ -4,9 +4,9 @@ use bishop::prelude::{
     AmbientPassParams, BishopContext, Camera2D, Color, PointLightPassParams, Rect, Vec2, Vec3,
 };
 use crate::assets::SpriteManager;
-use crate::ecs::{Ecs, Entity, LayerDoor, PointLightStyle};
+use crate::ecs::{Ecs, Entity, LayerDoor, PointLightStyle, Shape2D};
 use crate::game::GameCtxMut;
-use crate::rendering::helpers::RoomVisibilityContext;
+use crate::rendering::helpers::{RoomVisibilityContext, world_rect_to_screen};
 use crate::rendering::lighting::{
     GlowPassParams, GlowVisual, ambient_multiplier, light_scope_affects_layer,
     point_light_affects_layer, point_light_attenuation, point_light_pixel_size_in_target,
@@ -20,9 +20,11 @@ use crate::rendering::room_layer_draw::{
 };
 #[cfg(test)]
 use crate::rendering::room_layer_draw::collect_interpolated_room_layer_maps;
+use crate::rendering::occlusion::OccluderRenderSource;
+use crate::rendering::point_light_rendering::apply_point_lights;
 use crate::rendering::room_layer_rendering::{
     ContributionLightingPlan, LayerLightingBuffer, RoomLightingContribution, RoutedGlow,
-    RoutedPointLight, build_room_lighting_plan, route_occluders_to_lights,
+    RoutedOccluder, RoutedPointLight, build_room_lighting_plan, route_occluders_to_lights,
 };
 use crate::tiles::{TileRegistry, draw_room_tile_placements};
 use crate::worlds::{LayerCompositionMode, RoomLayer, RoomLayers, RoomVariant};
@@ -161,6 +163,8 @@ pub fn render_room<C: BishopContext>(
         grid_size,
         visible_layers: &visible_layers.ordered_layers,
         includes_door_ghosts: draw_door_ghosts,
+        target_width: render_system.rt_width,
+        target_height: render_system.rt_height,
     };
 
     if !render_system.prepare_room(ctx, &plan) {
@@ -318,33 +322,16 @@ fn glow_source_visible_with_halo(
         return false;
     }
 
-    let corners = [
-        Vec2::new(source.x, source.y),
-        Vec2::new(source.x + source.w, source.y),
-        Vec2::new(source.x, source.y + source.h),
-        Vec2::new(source.x + source.w, source.y + source.h),
-    ]
-    .map(|corner| camera.world_to_screen(corner, target_width, target_height));
-    if corners.iter().any(|corner| !corner.is_finite()) {
+    let Some(screen_bounds) = world_rect_to_screen(camera, source, target_width, target_height) else {
         return false;
-    }
-
-    let mut left = f32::INFINITY;
-    let mut top = f32::INFINITY;
-    let mut right = f32::NEG_INFINITY;
-    let mut bottom = f32::NEG_INFINITY;
-    for corner in corners {
-        left = left.min(corner.x);
-        top = top.min(corner.y);
-        right = right.max(corner.x);
-        bottom = bottom.max(corner.y);
-    }
-    let left = left - halo_spread;
-    let top = top - halo_spread;
-    let right = right + halo_spread;
-    let bottom = bottom + halo_spread;
-    Rect::new(left, top, right - left, bottom - top)
-        .overlaps(&Rect::new(0.0, 0.0, target_width, target_height))
+    };
+    let screen_bounds = Rect::new(
+        screen_bounds.x - halo_spread,
+        screen_bounds.y - halo_spread,
+        screen_bounds.w + halo_spread * 2.0,
+        screen_bounds.h + halo_spread * 2.0,
+    );
+    screen_bounds.overlaps(&Rect::new(0.0, 0.0, target_width, target_height))
 }
 
 fn finite_clamped(value: f32, min: f32, max: f32, fallback: f32) -> f32 {
@@ -405,6 +392,8 @@ struct RoomSceneDrawContext<'context, 'maps> {
     grid_size: f32,
     visible_layers: &'context [RoomLayer],
     includes_door_ghosts: bool,
+    target_width: f32,
+    target_height: f32,
 }
 
 impl RoomSceneDrawContext<'_, '_> {
@@ -475,6 +464,70 @@ impl RoomSceneDrawContext<'_, '_> {
         )
     }
 
+    fn draw_occluders<C: BishopContext>(
+        &mut self,
+        ctx: &mut C,
+        occluders: &[RoutedOccluder],
+        light: PointLightPassParams,
+    ) -> Result<(), String> {
+        ctx.set_camera(self.render_cam);
+        let light_bounds = Rect::new(
+            light.center[0] - light.radius,
+            light.center[1] - light.radius,
+            light.radius * 2.0,
+            light.radius * 2.0,
+        );
+
+        for occluder in occluders {
+            let world_bounds = occluder
+                .source
+                .world_bounds()
+                .ok_or_else(|| "occluder has invalid render bounds".to_owned())?;
+            let Some(screen_bounds) = world_rect_to_screen(
+                self.render_cam,
+                world_bounds,
+                self.target_width,
+                self.target_height,
+            ) else {
+                continue;
+            };
+            if !screen_bounds.overlaps(&light_bounds) {
+                continue;
+            }
+
+            match &occluder.source {
+                OccluderRenderSource::Alpha {
+                    sprite_id,
+                    source_rect,
+                    destination,
+                    flip_x,
+                } => {
+                    if !draw_emission_mask(
+                        ctx,
+                        self.sprite_manager,
+                        *sprite_id,
+                        *source_rect,
+                        *destination,
+                        *flip_x,
+                    ) {
+                        return Err(format!(
+                            "alpha visual for occluder {:?} could not be drawn",
+                            occluder.entity,
+                        ));
+                    }
+                }
+                OccluderRenderSource::Geometry { shape, top_left } => {
+                    draw_solid_geometry(ctx, *shape, *top_left);
+                }
+                OccluderRenderSource::TileCell { bounds } => {
+                    ctx.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Color::WHITE);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     fn draw_door_ghosts<C: BishopContext>(&mut self, ctx: &mut C) {
         draw_layer_items(
             ctx,
@@ -487,6 +540,34 @@ impl RoomSceneDrawContext<'_, '_> {
                 matches!(item, LayerDrawItem::Entity { entity, .. } if ecs.has::<LayerDoor>(*entity))
             },
         );
+    }
+}
+
+fn draw_solid_geometry<C: BishopContext>(ctx: &mut C, shape: Shape2D, top_left: Vec2) {
+    match shape {
+        Shape2D::Aabb { width, height } => {
+            ctx.draw_rectangle(top_left.x, top_left.y, width, height, Color::WHITE);
+        }
+        Shape2D::Circle { radius } => {
+            ctx.draw_circle(top_left.x + radius, top_left.y + radius, radius, Color::WHITE);
+        }
+        Shape2D::Capsule { radius, height } => {
+            ctx.draw_rectangle(
+                top_left.x,
+                top_left.y + radius,
+                radius * 2.0,
+                height,
+                Color::WHITE,
+            );
+            ctx.draw_circle(top_left.x + radius, top_left.y + radius, radius, Color::WHITE);
+            ctx.draw_circle(
+                top_left.x + radius,
+                top_left.y + radius + height,
+                radius,
+                Color::WHITE,
+            );
+        }
+        Shape2D::Point => {}
     }
 }
 
@@ -507,16 +588,10 @@ fn render_room_contributions<C: BishopContext>(
             continue;
         }
 
-        let point_lights = entry
-            .point_lights
-            .iter()
-            .map(|light| light.params)
-            .collect::<Vec<_>>();
-        let mut illumination_source = match render_system.light_contribution(
+        let illumination_source = match render_system.ambient_contribution(
             ctx,
             contribution,
             ambient,
-            &point_lights,
         ) {
             Ok(buffer) => buffer,
             Err(error) => {
@@ -525,6 +600,18 @@ fn render_room_contributions<C: BishopContext>(
                 continue;
             }
         };
+
+        let (mut illumination_source, point_lights_succeeded) = apply_point_lights(
+            ctx,
+            render_system,
+            entry,
+            illumination_source,
+            |ctx, occluders, params| room_draw.draw_occluders(ctx, occluders, params),
+        );
+        if !point_lights_succeeded {
+            lighting_succeeded = false;
+            continue;
+        }
 
         for glow in &entry.glows {
             match render_system.draw_emission_source_mask(

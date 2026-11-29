@@ -299,13 +299,23 @@ impl RenderOps for WgpuContext {
         WgpuContext::apply_emission_pass(self, source_mask, illumination, destination, params)
     }
 
+    fn apply_point_light_visibility_mask(
+        &mut self,
+        occluders: &super::render::BishopRenderTarget,
+        destination: &super::render::BishopRenderTarget,
+        params: crate::material::PointLightPassParams,
+    ) -> Result<(), String> {
+        WgpuContext::apply_point_light_visibility_mask(self, occluders, destination, params)
+    }
+
     fn apply_point_light_pass(
         &mut self,
         source: &super::render::BishopRenderTarget,
         destination: &super::render::BishopRenderTarget,
+        visibility_mask: Option<&super::render::BishopRenderTarget>,
         params: crate::material::PointLightPassParams,
     ) -> Result<(), String> {
-        WgpuContext::apply_point_light_pass(self, source, destination, params)
+        WgpuContext::apply_point_light_pass(self, source, destination, visibility_mask, params)
     }
 
     fn composite_lighting_pass(

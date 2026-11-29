@@ -283,12 +283,25 @@ impl RenderOps for WebContext {
         WebContext::apply_emission_pass(self, source_mask, illumination, destination, params)
     }
 
+    fn apply_point_light_visibility_mask(
+        &mut self,
+        _occluders: &WebRenderTarget,
+        _destination: &WebRenderTarget,
+        _params: PointLightPassParams,
+    ) -> Result<(), String> {
+        Err("point-light visibility masks are not supported by WebGL2 yet".to_owned())
+    }
+
     fn apply_point_light_pass(
         &mut self,
         source: &WebRenderTarget,
         destination: &WebRenderTarget,
+        visibility_mask: Option<&WebRenderTarget>,
         params: PointLightPassParams,
     ) -> Result<(), String> {
+        if visibility_mask.is_some() {
+            return Err("point-light visibility masks are not supported by WebGL2 yet".to_owned());
+        }
         WebContext::apply_point_light_pass(self, source, destination, params)
     }
 

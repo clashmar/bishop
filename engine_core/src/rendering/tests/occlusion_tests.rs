@@ -378,3 +378,28 @@ fn alpha_threshold_blocks_only_at_or_above_half() {
     assert!(!alpha_blocks(f32::NAN));
 }
 
+#[test]
+fn occluder_render_source_reports_world_bounds_for_each_source_kind() {
+    let expected_bounds = Rect::new(8.0, 12.0, 16.0, 24.0);
+    let sources = [
+        OccluderRenderSource::Alpha {
+            sprite_id: SpriteId(1),
+            source_rect: Rect::new(0.0, 0.0, 16.0, 24.0),
+            destination: expected_bounds,
+            flip_x: false,
+        },
+        OccluderRenderSource::Geometry {
+            shape: crate::ecs::Shape2D::Aabb {
+                width: expected_bounds.w,
+                height: expected_bounds.h,
+            },
+            top_left: Vec2::new(expected_bounds.x, expected_bounds.y),
+        },
+        OccluderRenderSource::TileCell {
+            bounds: expected_bounds,
+        },
+    ];
+
+    assert!(sources.iter().all(|source| source.world_bounds() == Some(expected_bounds)));
+}
+

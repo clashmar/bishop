@@ -33,6 +33,19 @@ pub(crate) enum OccluderRenderSource {
     },
 }
 
+impl OccluderRenderSource {
+    pub(crate) fn world_bounds(&self) -> Option<Rect> {
+        let bounds = match self {
+            Self::Alpha { destination, .. } | Self::TileCell { bounds: destination } => *destination,
+            Self::Geometry { shape, top_left } => {
+                let (width, height) = shape.size();
+                Rect::new(top_left.x, top_left.y, width, height)
+            }
+        };
+        (rect_is_finite(bounds) && bounds.w > 0.0 && bounds.h > 0.0).then_some(bounds)
+    }
+}
+
 pub(crate) fn collect_occluder(
     ecs: &Ecs,
     sprite_manager: &SpriteManager,

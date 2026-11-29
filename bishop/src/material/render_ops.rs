@@ -62,6 +62,18 @@ pub fn emission_pass_targets_are_distinct<T>(
         && !std::ptr::eq(illumination, destination)
 }
 
+/// Returns whether a point-light pass uses distinct source, destination, and optional mask targets.
+pub fn point_light_pass_targets_are_distinct<T>(
+    visibility_mask: Option<&T>,
+    source: &T,
+    destination: &T,
+) -> bool {
+    !std::ptr::eq(source, destination)
+        && visibility_mask.is_none_or(|mask| {
+            !std::ptr::eq(mask, source) && !std::ptr::eq(mask, destination)
+        })
+}
+
 /// Trait for render target operations (offscreen rendering and drawing).
 pub trait RenderOps {
     /// Redirects rendering to an offscreen render target.
@@ -90,11 +102,20 @@ pub trait RenderOps {
         params: EmissionPassParams,
     ) -> Result<(), String>;
 
+    /// Generates the visibility mask for one point light from occluder coverage.
+    fn apply_point_light_visibility_mask(
+        &mut self,
+        occluders: &BishopRenderTarget,
+        destination: &BishopRenderTarget,
+        params: PointLightPassParams,
+    ) -> Result<(), String>;
+
     /// Applies one point light to a previously encoded illumination target.
     fn apply_point_light_pass(
         &mut self,
         source: &BishopRenderTarget,
         destination: &BishopRenderTarget,
+        visibility_mask: Option<&BishopRenderTarget>,
         params: PointLightPassParams,
     ) -> Result<(), String>;
 
@@ -111,4 +132,49 @@ pub trait RenderOps {
 
     /// Creates a render target compatible with the texture renderer for drawing via `draw_render_target`.
     fn create_drawable_render_target(&self, width: u32, height: u32) -> BishopRenderTarget;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::point_light_pass_targets_are_distinct;
+
+    #[test]
+    fn point_light_pass_when_mask_is_absent_then_accepts_distinct_targets() {
+        let source = 1;
+        let destination = 2;
+
+        assert!(point_light_pass_targets_are_distinct(
+            None,
+            &source,
+            &destination,
+        ));
+        assert!(!point_light_pass_targets_are_distinct(
+            None,
+            &source,
+            &source,
+        ));
+    }
+
+    #[test]
+    fn point_light_pass_when_mask_aliases_source_or_destination_then_rejects() {
+        let source = 1;
+        let destination = 2;
+        let distinct_mask = 3;
+
+        assert!(point_light_pass_targets_are_distinct(
+            Some(&distinct_mask),
+            &source,
+            &destination,
+        ));
+        assert!(!point_light_pass_targets_are_distinct(
+            Some(&source),
+            &source,
+            &destination,
+        ));
+        assert!(!point_light_pass_targets_are_distinct(
+            Some(&destination),
+            &source,
+            &destination,
+        ));
+    }
 }

@@ -806,13 +806,38 @@ impl WgpuContext {
         Ok(())
     }
 
+    pub(crate) fn apply_point_light_visibility_mask(
+        &mut self,
+        occluders: &BishopRenderTarget,
+        destination: &BishopRenderTarget,
+        params: crate::material::PointLightPassParams,
+    ) -> Result<(), String> {
+        validate_visibility_mask_targets(occluders, destination)?;
+        self.flush_if_needed();
+        let mut encoder = self.graphics.device.create_command_encoder(
+            &wgpu::CommandEncoderDescriptor { label: Some("point_light_visibility_mask_pass") },
+        );
+        self.lighting_renderer.visibility_mask(
+            &self.graphics.device,
+            &self.graphics.queue,
+            &mut encoder,
+            &self.fullscreen_quad_renderer,
+            occluders,
+            destination,
+            params,
+        );
+        self.graphics.queue.submit(std::iter::once(encoder.finish()));
+        Ok(())
+    }
+
     pub(crate) fn apply_point_light_pass(
         &mut self,
         source: &BishopRenderTarget,
         destination: &BishopRenderTarget,
+        visibility_mask: Option<&BishopRenderTarget>,
         params: crate::material::PointLightPassParams,
     ) -> Result<(), String> {
-        validate_lighting_targets(source, destination)?;
+        validate_point_light_targets(source, destination, visibility_mask)?;
         self.flush_if_needed();
         let mut encoder = self.graphics.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor { label: Some("point_light_pass") },
@@ -824,6 +849,7 @@ impl WgpuContext {
             &self.fullscreen_quad_renderer,
             source,
             destination,
+            visibility_mask,
             params,
         );
         self.graphics.queue.submit(std::iter::once(encoder.finish()));
@@ -903,6 +929,42 @@ fn validate_lighting_targets(
     }
     if source.width() != destination.width() || source.height() != destination.height() {
         return Err("lighting pass source and destination dimensions must match".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_visibility_mask_targets(
+    occluders: &BishopRenderTarget,
+    destination: &BishopRenderTarget,
+) -> Result<(), String> {
+    if std::ptr::eq(occluders.texture(), destination.texture()) {
+        return Err("point-light occluder and visibility mask targets must differ".to_owned());
+    }
+    if occluders.width() != destination.width() || occluders.height() != destination.height() {
+        return Err("point-light occluder and visibility mask dimensions must match".to_owned());
+    }
+    Ok(())
+}
+
+fn validate_point_light_targets(
+    source: &BishopRenderTarget,
+    destination: &BishopRenderTarget,
+    visibility_mask: Option<&BishopRenderTarget>,
+) -> Result<(), String> {
+    validate_lighting_targets(source, destination)?;
+    if let Some(mask) = visibility_mask {
+        if !crate::material::point_light_pass_targets_are_distinct(
+            Some(mask),
+            source,
+            destination,
+        ) || std::ptr::eq(mask.texture(), source.texture())
+            || std::ptr::eq(mask.texture(), destination.texture())
+        {
+            return Err("point-light visibility mask, source, and destination targets must differ".to_owned());
+        }
+        if mask.width() != source.width() || mask.height() != source.height() {
+            return Err("point-light visibility mask dimensions must match the lighting targets".to_owned());
+        }
     }
     Ok(())
 }
