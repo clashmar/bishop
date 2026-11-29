@@ -46,8 +46,12 @@ pub(super) fn prepare_browser_game_restore(
     apply_restore_phase(&save_runtime, &document, RestorePhase::PreRuntime)?;
     let mut prepared = GameInstance::prepare_loaded_game(&builder.lua, game)?;
     load_startup_textures(&mut prepared, textures)?;
-    ScriptSystem::init_from_source(&builder.lua, &prepared.game.script_manager.event_bus, &source)
-        .map_err(|error| format!("restore main.lua: {error}"))?;
+    ScriptSystem::init_from_source(
+        &builder.lua,
+        &prepared.game.script_manager.event_bus,
+        &source,
+    )
+    .map_err(|error| format!("restore main.lua: {error}"))?;
     Ok(PreparedBrowserRestore { builder, prepared, document })
 }
 

@@ -92,7 +92,10 @@ impl StartupController {
     }
 
     /// Creates a startup controller for the given source and intent.
-    pub fn new_with_intent(source: StartupSource, intent: StartupIntent) -> Self {
+    pub fn new_with_intent(
+        source: StartupSource,
+        intent: StartupIntent,
+    ) -> Self {
         let startup_asset = load_initial_startup(&source);
         let source_for_task = source.clone();
         Self {
@@ -484,10 +487,17 @@ fn try_build_engine(
 
             let game_instance = {
                 let mut ctx_ref = ctx.borrow_mut();
-                GameInstance::from_prepared(&mut *ctx_ref, prepared, &mut builder.camera_manager)
+                GameInstance::from_prepared(
+                    &mut *ctx_ref,
+                    prepared,
+                    &mut builder.camera_manager,
+                )
             };
 
-            ScriptSystem::init(&builder.lua, &game_instance.game.script_manager.event_bus);
+            ScriptSystem::init(
+                &builder.lua,
+                &game_instance.game.script_manager.event_bus,
+            );
 
             let entry_mode =
                 entry_mode_for_intent(&StartupIntent::LoadLatest, EngineEntryMode::Playing);

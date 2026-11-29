@@ -55,8 +55,12 @@ fn prepare_browser_game_with_entry_mode(
     let mut prepared = GameInstance::prepare_loaded_game(&builder.lua, game)?;
     load_startup_textures(&mut prepared, textures)?;
 
-    ScriptSystem::init_from_source(&builder.lua, &prepared.game.script_manager.event_bus, &source)
-        .map_err(|error| format!("startup main.lua: {error}"))?;
+    ScriptSystem::init_from_source(
+        &builder.lua,
+        &prepared.game.script_manager.event_bus,
+        &source,
+    )
+    .map_err(|error| format!("startup main.lua: {error}"))?;
     let game_ctx = prepared.game.ctx_mut();
     ScriptSystem::activate_entity_scripts(&builder.lua, game_ctx.ecs, game_ctx.script_manager)
         .map_err(|error| format!("activate startup entity scripts: {error}"))?;

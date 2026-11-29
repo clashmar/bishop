@@ -16,7 +16,7 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 use super::context::WgpuContext;
 use super::exec::poll_once;
-use crate::window::{IconData, WindowConfig, WindowIcon};
+use crate::window::{IconData, WindowConfig, WindowIcon, WindowMode};
 use crate::BishopApp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,10 +85,11 @@ impl<A: BishopApp + 'static> ApplicationHandler for WgpuAppRunner<A> {
             return;
         }
 
-        let fullscreen = if self.config.fullscreen {
-            Some(Fullscreen::Borderless(None))
-        } else {
-            None
+        let fullscreen = match self.config.mode {
+            WindowMode::Windowed => None,
+            WindowMode::BorderlessFullscreen | WindowMode::ExclusiveFullscreen => {
+                Some(Fullscreen::Borderless(None))
+            }
         };
 
         let mut attrs = Window::default_attributes()

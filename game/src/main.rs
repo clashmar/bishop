@@ -2,7 +2,10 @@ use bishop::prelude::*;
 use bishop::BishopApp;
 use engine_core::logging::{init_runtime_telemetry, omni_info};
 use game_lib::engine::Engine;
-use game_lib::startup::{runtime_icon_for_current_exe, StartupController, StartupIntent, StartupRequest};
+use game_lib::startup::{
+    load_runtime_settings_for_executable, runtime_icon_for_current_exe, StartupController,
+    StartupIntent, StartupRequest,
+};
 use std::any::Any;
 use std::env;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -96,9 +99,8 @@ fn main() -> Result<(), RunError> {
 
     let icon = runtime_icon_for_current_exe();
 
-    let mut config = WindowConfig::new(window_title)
-        .with_fullscreen(true)
-        .with_resizable(true);
+    let runtime_settings = load_runtime_settings_for_executable();
+    let mut config = runtime_settings.window_config(window_title);
 
     if let Some(icon) = icon {
         config = config.with_icon(icon);

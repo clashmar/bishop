@@ -45,7 +45,11 @@ impl ScriptSystem {
     }
 
     /// Initializes runtime Lua against prefetched authored files, surfacing startup errors.
-    pub fn init_from_source(lua: &Lua, event_bus: &EventBus, source: &ResourceSource) -> LuaResult<()> {
+    pub fn init_from_source(
+        lua: &Lua,
+        event_bus: &EventBus,
+        source: &ResourceSource,
+    ) -> LuaResult<()> {
         register_runtime_modules(lua, event_bus)?;
         Self::register_game_modules(lua)?;
         Self::load_main(lua, Some(source))?;

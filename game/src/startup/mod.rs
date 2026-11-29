@@ -27,5 +27,7 @@ pub use runtime_icon::{
     runtime_icon_for_playtest_payload,
 };
 pub use runtime_settings::{
-    load_runtime_settings, save_runtime_settings, AudioSettings, RuntimeSettings, WindowSettings,
+    load_runtime_settings, load_runtime_settings_for_executable, save_runtime_settings,
+    AudioSettings, RuntimeSettings,
+    WindowSettings,
 };

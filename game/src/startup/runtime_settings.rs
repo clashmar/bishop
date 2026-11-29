@@ -1,4 +1,5 @@
 use bishop::window::{WindowConfig, WindowMode};
+use engine_core::game::GameDataManifest;
 use engine_core::logging::omni_error;
 #[cfg(not(target_arch = "wasm32"))]
 use engine_core::storage::editor_config::app_dir;
@@ -10,7 +11,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-const RUNTIME_SETTINGS_FILE: &str = "settings.ron";
+pub(super) const RUNTIME_SETTINGS_FILE: &str = "settings.ron";
 
 /// Persistent player preferences for a single game.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -55,16 +56,11 @@ impl Default for RuntimeSettings {
 impl Default for WindowSettings {
     fn default() -> Self {
         let window_config = WindowConfig::new("Game")
-            .with_fullscreen(true)
+            .with_mode(WindowMode::BorderlessFullscreen)
             .with_resizable(true);
-        let mode = if window_config.fullscreen {
-            WindowMode::BorderlessFullscreen
-        } else {
-            WindowMode::Windowed
-        };
 
         Self {
-            mode,
+            mode: window_config.mode,
             width: window_config.width,
             height: window_config.height,
         }
@@ -93,6 +89,13 @@ impl RuntimeSettings {
         self.audio.sfx_volume = clamp_volume(self.audio.sfx_volume);
         self
     }
+
+    /// Builds the initial window configuration from the saved display preferences.
+    pub fn window_config(&self, title: impl Into<String>) -> WindowConfig {
+        WindowConfig::new(title)
+            .with_mode(self.window.mode)
+            .with_size(self.window.width, self.window.height)
+    }
 }
 
 /// Loads per-game runtime settings, defaulting when they are unavailable.
@@ -104,6 +107,24 @@ pub fn load_runtime_settings(game_id: Uuid) -> RuntimeSettings {
 /// Loads default runtime settings on WebAssembly targets.
 #[cfg(target_arch = "wasm32")]
 pub fn load_runtime_settings(_game_id: Uuid) -> RuntimeSettings {
+    RuntimeSettings::default()
+}
+
+/// Loads settings for the game installed beside the current executable.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_runtime_settings_for_executable() -> RuntimeSettings {
+    let Some(resources_dir) = engine_core::storage::resources_dir_from_exe() else {
+        omni_error!("Could not resolve game resources before window creation; using defaults.");
+        return RuntimeSettings::default();
+    };
+    let settings_dir = app_dir();
+    let manifest_path = resources_dir.join(engine_core::constants::paths::GAME_RON);
+    load_runtime_settings_for_manifest(&manifest_path, &settings_dir)
+}
+
+/// Loads default settings for WebAssembly, where resources are provided by the host.
+#[cfg(target_arch = "wasm32")]
+pub fn load_runtime_settings_for_executable() -> RuntimeSettings {
     RuntimeSettings::default()
 }
 
@@ -132,9 +153,41 @@ fn clamp_volume(volume: f32) -> f32 {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn runtime_settings_path(game_id: Uuid) -> PathBuf {
-    app_dir()
+    runtime_settings_path_under(&app_dir(), game_id)
+}
+
+fn runtime_settings_path_under(settings_dir: &Path, game_id: Uuid) -> PathBuf {
+    settings_dir
         .join(game_id.to_string())
         .join(RUNTIME_SETTINGS_FILE)
+}
+
+pub(super) fn load_runtime_settings_for_manifest(
+    manifest_path: &Path,
+    settings_dir: &Path,
+) -> RuntimeSettings {
+    let manifest_ron = match std::fs::read_to_string(manifest_path) {
+        Ok(contents) => contents,
+        Err(error) => {
+            omni_error!(
+                "Could not read game manifest '{}': {error}; using default runtime settings.",
+                manifest_path.display()
+            );
+            return RuntimeSettings::default();
+        }
+    };
+    let manifest = match ron::from_str::<GameDataManifest>(&manifest_ron) {
+        Ok(manifest) => manifest,
+        Err(error) => {
+            omni_error!(
+                "Could not parse game manifest '{}': {error}; using default runtime settings.",
+                manifest_path.display()
+            );
+            return RuntimeSettings::default();
+        }
+    };
+
+    load_runtime_settings_from_path(&runtime_settings_path_under(settings_dir, manifest.id))
 }
 
 pub(super) fn load_runtime_settings_from_path(path: &Path) -> RuntimeSettings {

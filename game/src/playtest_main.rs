@@ -1,5 +1,6 @@
 use bishop::prelude::*;
 use bishop::BishopApp;
+use bishop::window::WindowMode;
 use engine_core::engine_global::{set_engine_mode, EngineMode};
 use game_lib::engine::Engine;
 use game_lib::startup::{
@@ -93,7 +94,7 @@ fn main() -> Result<(), RunError> {
         }
     };
 
-    let mut config = WindowConfig::new("Playtest").with_fullscreen(true);
+    let mut config = WindowConfig::new("Playtest").with_mode(WindowMode::BorderlessFullscreen);
     if let Some(icon) = runtime_icon_for_playtest_payload(&launch_args.payload_path) {
         config = config.with_icon(icon);
     }
