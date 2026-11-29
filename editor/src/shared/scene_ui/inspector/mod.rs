@@ -90,6 +90,8 @@ pub struct InspectorContext {
     pub command_mode: EditorMode,
     /// Whether linked prefab metadata is visible in the inspector.
     pub show_linked_prefab_metadata: bool,
+    /// Whether the host handles copying the selected entity set.
+    pub copy_selection_handled_by_host: bool,
     /// Whether room/runtime-only components should be hidden from addable lists.
     pub hide_room_only_components: bool,
     /// Parent to use for the selected-entity `+ Entity` affordance.

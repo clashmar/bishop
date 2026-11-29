@@ -78,6 +78,7 @@ fn prefab_selected_entity_create_request_uses_selected_parent() {
     let ctx = InspectorContext {
         command_mode: EditorMode::Prefab(PrefabId(9)),
         show_linked_prefab_metadata: false,
+        copy_selection_handled_by_host: false,
         hide_room_only_components: true,
         selected_create_parent: Some(selected),
         game_name: None,
@@ -104,6 +105,7 @@ fn room_context_is_constructed() {
         event_tags: Vec::new(),
         room_zone_tool_active: false,
         room_zones_visible: false,
+        copy_selection_handled_by_host: false,
     };
 
     assert_eq!(ctx.selected_create_parent, None);
@@ -136,6 +138,7 @@ fn room_zone_visibility_context_carries_flag() {
         event_tags: Vec::new(),
         room_zone_tool_active: false,
         room_zones_visible: true,
+        copy_selection_handled_by_host: false,
     };
 
     assert!(ctx.room_zones_visible);
@@ -312,6 +315,7 @@ fn inspector_context(command_mode: EditorMode) -> InspectorContext {
     InspectorContext {
         command_mode,
         show_linked_prefab_metadata: false,
+        copy_selection_handled_by_host: false,
         hide_room_only_components: false,
         selected_create_parent: None,
         game_name: None,

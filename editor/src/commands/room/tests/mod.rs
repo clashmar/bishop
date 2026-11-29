@@ -1,5 +1,6 @@
 pub(super) use crate::app::EditorMode;
 pub(super) use crate::commands::room::{
+    copy_entities,
     copy_entity,
     AltDragCopyCmd,
     PasteEntityCmd,

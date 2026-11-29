@@ -9,7 +9,9 @@ use crate::gui::inspector::shell::Inspector;
 use crate::gui::mode_selector::*;
 use crate::shared::input::{canvas_blocked_by_global_ui, shortcuts_blocked};
 use crate::world::coord::*;
+use crate::world::origin_marker::draw_world_origin;
 use crate::world::drawing::{collect_nav_icons, draw_navigation_icons, scaled_room_rect};
+use crate::world::room_marquee::RoomMarquee;
 use crate::world::room_selection::RoomSelection;
 use bishop::prelude::*;
 use engine_core::controls::Controls;
@@ -58,6 +60,7 @@ pub struct WorldEditor {
     pub(super) placing_start: Option<Vec2>,
     pub(super) placing_end: Option<Vec2>,
     pub(super) room_selection: RoomSelection,
+    room_marquee: RoomMarquee,
     selection_world_id: Option<WorldId>,
     pub(super) room_drag_start: Option<(Vec2, Vec<RoomId>)>,
     pub pending_camera_focus: Option<Vec2>,
@@ -81,6 +84,7 @@ impl WorldEditor {
             placing_start: None,
             placing_end: None,
             room_selection: RoomSelection::default(),
+            room_marquee: RoomMarquee::default(),
             selection_world_id: None,
             room_drag_start: None,
             pending_camera_focus: None,
@@ -98,6 +102,7 @@ impl WorldEditor {
         if self.selection_world_id != active_world_id {
             self.room_selection.clear();
             self.room_drag_start = None;
+            self.room_marquee.cancel();
             self.selection_world_id = active_world_id;
         }
         if let Some(world) = game.current_world_mut() {
@@ -107,7 +112,7 @@ impl WorldEditor {
         }
 
         self.handle_mouse_cursor(ctx);
-        self.handle_shortcuts(ctx);
+        self.handle_shortcuts(ctx, camera);
         if should_delete_room_selection(
             Controls::delete(ctx),
             shortcuts_blocked(),
@@ -120,6 +125,7 @@ impl WorldEditor {
             WorldEditorMode::Select => self.update_selecting_mode(ctx, camera, game),
             WorldEditorMode::New => {
                 self.room_drag_start = None;
+                self.room_marquee.cancel();
                 self.update_placing_mode(ctx, camera, game)
             }
         }
@@ -132,6 +138,7 @@ impl WorldEditor {
         game: &mut Game,
     ) -> Option<RoomId> {
         if ctx.is_mouse_button_pressed(MouseButton::Left) && !self.should_block_canvas(ctx) {
+            self.room_marquee.cancel();
             let world_mouse = mouse_world_pos(ctx, camera);
             let world = game.current_world();
             let hit_room = world
@@ -166,14 +173,42 @@ impl WorldEditor {
                 }
             } else {
                 self.room_drag_start = None;
+                let screen_mouse: Vec2 = ctx.mouse_position().into();
+                self.room_marquee
+                    .begin(world_mouse, screen_mouse, shift_held);
                 if !shift_held {
                     self.room_selection.clear();
                 }
             }
         }
 
+        if self.room_marquee.is_active() && ctx.is_mouse_button_down(MouseButton::Left) {
+            let screen_mouse: Vec2 = ctx.mouse_position().into();
+            self.room_marquee
+                .update(mouse_world_pos(ctx, camera), screen_mouse);
+        }
+
         if ctx.is_mouse_button_released(MouseButton::Left) {
-            if let Some((start, room_ids)) = self.room_drag_start.take() {
+            if self.room_marquee.is_active() {
+                if self.should_block_canvas(ctx) {
+                    self.room_marquee.cancel();
+                } else {
+                    let world_bounds = game
+                        .current_world()
+                        .rooms()
+                        .iter()
+                        .map(|room| (room.id, scaled_room_rect(room, game.current_world().grid_size)))
+                        .collect::<Vec<_>>();
+                    let end_world = mouse_world_pos(ctx, camera);
+                    let end_screen: Vec2 = ctx.mouse_position().into();
+                    self.room_marquee.finish(
+                        &mut self.room_selection,
+                        end_world,
+                        end_screen,
+                        &world_bounds,
+                    );
+                }
+            } else if let Some((start, room_ids)) = self.room_drag_start.take() {
                 let delta = mouse_world_pos(ctx, camera) - start;
                 if delta != Vec2::ZERO && !self.should_block_canvas(ctx) {
                     self.move_rooms(game, room_ids, delta);
@@ -298,11 +333,19 @@ impl WorldEditor {
         self.draw_exits(ctx, rooms, grid_size);
 
         self.draw_selected_rooms(ctx, rooms, grid_size);
+        self.room_marquee
+            .draw(ctx, rooms, grid_size, &self.room_selection);
         if !self.should_block_canvas(ctx) {
             match self.mode {
-                WorldEditorMode::Select => {
+                WorldEditorMode::Select
+                    if should_draw_room_hover(
+                        self.room_marquee.is_dragging(),
+                        self.room_drag_start.is_some(),
+                    ) =>
+                {
                     self.draw_hovered_room(ctx, camera, rooms, grid_size);
                 }
+                WorldEditorMode::Select => {}
                 WorldEditorMode::New => {
                     self.draw_placing_preview(ctx, camera, rooms, grid_size);
                 }
@@ -315,6 +358,7 @@ impl WorldEditor {
 
         self.draw_room_names(ctx, camera, rooms, grid_size);
         self.draw_room_drag_preview(ctx, camera, world, grid_size, &nav_icons);
+        draw_world_origin(ctx, camera);
         ctx.set_default_camera();
         self.draw_coordinates(ctx, camera, grid_size);
 
@@ -345,9 +389,12 @@ impl WorldEditor {
         camera.target = pos;
     }
 
-    fn handle_shortcuts(&mut self, ctx: &WgpuContext) {
+    fn handle_shortcuts(&mut self, ctx: &WgpuContext, camera: &mut Camera2D) {
         if Controls::g(ctx) {
             self.show_grid = !self.show_grid;
+        }
+        if should_reset_camera(Controls::r(ctx), shortcuts_blocked()) {
+            self.center_on_position(camera, Vec2::ZERO);
         }
 
         for mode in WorldEditorMode::iter() {
@@ -388,6 +435,7 @@ impl WorldEditor {
         self.placing_start = None;
         self.placing_end = None;
         self.room_drag_start = None;
+        self.room_marquee.cancel();
         self.active_rects.clear();
         self.show_grid = true;
     }
@@ -406,6 +454,14 @@ impl SubEditor for WorldEditor {
     }
 }
 
+fn should_reset_camera(r_pressed: bool, shortcuts_are_blocked: bool) -> bool {
+    r_pressed && !shortcuts_are_blocked
+}
+
+fn should_draw_room_hover(marquee_dragging: bool, room_dragging: bool) -> bool {
+    !marquee_dragging && !room_dragging
+}
+
 fn should_delete_room_selection(
     backspace_pressed: bool,
     shortcuts_are_blocked: bool,
@@ -420,7 +476,13 @@ static ALL_MODES: Lazy<&'static [WorldEditorMode]> =
 
 #[cfg(test)]
 mod tests {
-    use super::should_delete_room_selection;
+    use super::{
+        should_delete_room_selection,
+        should_draw_room_hover,
+        should_reset_camera,
+        WorldEditor,
+    };
+    use bishop::prelude::{Camera2D, Vec2, vec2};
 
     #[test]
     fn room_delete_shortcut_only_acts_on_unblocked_selected_rooms() {
@@ -428,5 +490,35 @@ mod tests {
         assert!(!should_delete_room_selection(true, true, true));
         assert!(!should_delete_room_selection(true, false, false));
         assert!(should_delete_room_selection(true, false, true));
+    }
+
+    #[test]
+    fn origin_camera_reset_shortcut_only_runs_when_unblocked() {
+        assert!(!should_reset_camera(false, false));
+        assert!(!should_reset_camera(true, true));
+        assert!(should_reset_camera(true, false));
+    }
+
+    #[test]
+    fn room_hover_when_a_room_drag_is_active_is_suppressed() {
+        assert!(should_draw_room_hover(false, false));
+        assert!(!should_draw_room_hover(true, false));
+        assert!(!should_draw_room_hover(false, true));
+        assert!(!should_draw_room_hover(true, true));
+    }
+
+    #[test]
+    fn centering_camera_on_world_origin_preserves_zoom() {
+        let editor = WorldEditor::new();
+        let mut camera = Camera2D {
+            target: vec2(100.0, -40.0),
+            zoom: vec2(2.0, 3.0),
+            ..Camera2D::default()
+        };
+
+        editor.center_on_position(&mut camera, Vec2::ZERO);
+
+        assert_eq!(camera.target, Vec2::ZERO);
+        assert_eq!(camera.zoom, vec2(2.0, 3.0));
     }
 }

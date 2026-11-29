@@ -190,12 +190,12 @@ impl RoomEditor {
             let bounds = zone.bounds.to_rect();
             let selected = self.interior_zone_editor.selected_zone_id == Some(zone.id);
             let fill = if selected {
-                with_theme(|theme| theme.highlight.with_alpha(SELECTED_FILL_ALPHA))
+                with_theme(|theme| theme.primary.with_alpha(SELECTED_FILL_ALPHA))
             } else {
                 with_theme(|theme| theme.accent.with_alpha(FILL_ALPHA))
             };
             let outline = if selected {
-                with_theme(|theme| theme.highlight.with_alpha(OUTLINE_ALPHA))
+                with_theme(|theme| theme.primary.with_alpha(OUTLINE_ALPHA))
             } else {
                 with_theme(|theme| theme.accent.with_alpha(OUTLINE_ALPHA))
             };
@@ -263,7 +263,7 @@ impl RoomEditor {
                         handle_rect.y,
                         handle_rect.w,
                         handle_rect.h,
-                        with_theme(|theme| theme.highlight),
+                        with_theme(|theme| theme.primary),
                     );
                 }
             }

@@ -29,6 +29,10 @@ use std::collections::HashMap;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use ::widgets::constants::layout;
 
+fn should_copy_entity_from_inspector(copy_pressed: bool, host_handles_selection: bool) -> bool {
+    copy_pressed && !host_handles_selection
+}
+
 const PREFAB_METADATA_HEIGHT: f32 = 66.0;
 const PREFAB_ACTION_TOP_PADDING: f32 = 4.0;
 const PREFAB_ACTION_ROW_SPACING: f32 = 8.0;
@@ -265,7 +269,10 @@ impl InspectorContent for EntityInspector {
             return output;
         };
 
-        if Controls::copy(ctx) {
+        if should_copy_entity_from_inspector(
+            Controls::copy(ctx),
+            insp_ctx.copy_selection_handled_by_host,
+        ) {
             copy_entity(game_ctx.ecs, entity);
         }
 

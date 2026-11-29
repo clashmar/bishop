@@ -78,10 +78,10 @@ impl WorldEditor {
             return;
         }
         let is_valid = MoveRoomsCmd::can_move(world, room_ids, delta);
-        let (fill, outline) = if is_valid {
-            (Color::GREEN.with_alpha(0.25), Color::GREEN)
+        let fill = if is_valid {
+            Color::GREEN.with_alpha(0.25)
         } else {
-            (Color::RED.with_alpha(0.3), Color::RED)
+            Color::RED.with_alpha(0.3)
         };
         ctx.set_camera(camera);
         for room in world.rooms() {
@@ -90,13 +90,14 @@ impl WorldEditor {
             }
             let rect = translated_preview_rect(room, delta, grid_size);
             ctx.draw_rectangle(rect.x, rect.y, rect.w, rect.h, fill);
+            let inset = ROOM_LINE_INSET * grid_size;
             ctx.draw_rectangle_lines(
-                rect.x,
-                rect.y,
-                rect.w,
-                rect.h,
-                HOVER_LINE_THICKNESS / camera.zoom.x,
-                outline,
+                rect.x + inset / 2.0,
+                rect.y + inset / 2.0,
+                rect.w - inset,
+                rect.h - inset,
+                LINE_THICKNESS_MULTIPLIER / camera.zoom.x,
+                Color::BLUE,
             );
         }
         self.draw_shifted_exits(ctx, world.rooms(), room_ids, delta, grid_size);
@@ -105,7 +106,7 @@ impl WorldEditor {
             .filter(|(room_id, _, _)| room_ids.contains(room_id))
             .map(|(room_id, pos, icon_type)| (*room_id, *pos + delta, *icon_type))
             .collect::<Vec<_>>();
-        draw_navigation_icons_with_tint(ctx, &preview_nav_icons, grid_size, outline);
+        draw_navigation_icons(ctx, &preview_nav_icons, grid_size);
         self.draw_room_names_at_offset(
             ctx,
             camera,
@@ -156,7 +157,7 @@ impl WorldEditor {
                 if self.room_selection.primary() == Some(room.id) {
                     theme.primary.with_alpha(0.35)
                 } else {
-                    theme.accent.with_alpha(0.25)
+                    theme.highlight.with_alpha(0.25)
                 }
             });
             ctx.draw_rectangle(
@@ -350,6 +351,7 @@ impl WorldEditor {
         let inspector_context = InspectorContext {
             command_mode: EditorMode::World(world_id),
             show_linked_prefab_metadata: false,
+            copy_selection_handled_by_host: false,
             hide_room_only_components: true,
             selected_create_parent: None,
             game_name: None,

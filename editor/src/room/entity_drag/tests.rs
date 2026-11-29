@@ -1,5 +1,8 @@
 use super::alt_copy::{enter_alt_copy_mode, exit_alt_copy_mode};
-use super::box_selection::collect_box_selected_entities;
+use super::box_selection::{
+    collect_box_selected_entities,
+    collect_box_selection_preview_entities,
+};
 use super::drag_motion::{begin_entity_drag, finish_entity_drag, step_active_entity_drag};
 use super::pointer_down::apply_click_selection;
 use super::state::{EntityDragCommand, EntityDragState};
@@ -105,6 +108,50 @@ fn collect_box_selected_entities_filters_room_and_layer() {
 
     assert!(selected.contains(&inside));
     assert!(!selected.contains(&wrong_layer));
+}
+
+#[test]
+fn collect_box_selection_preview_entities_excludes_selected_and_wrong_layer_entities() {
+    let room_id = RoomId(7);
+    let mut ecs = Ecs::default();
+    let mut sprite_manager = SpriteManager::default();
+    let selected = ecs
+        .create_entity()
+        .with(Transform {
+            position: vec2(8.0, 8.0),
+            ..Default::default()
+        })
+        .with_current_room_layer(room_id, RoomLayer::Front)
+        .finish();
+    let candidate = ecs
+        .create_entity()
+        .with(Transform {
+            position: vec2(24.0, 8.0),
+            ..Default::default()
+        })
+        .with_current_room_layer(room_id, RoomLayer::Front)
+        .finish();
+    let wrong_layer = ecs
+        .create_entity()
+        .with(Transform {
+            position: vec2(24.0, 8.0),
+            ..Default::default()
+        })
+        .with_current_room_layer(room_id, RoomLayer::Back)
+        .finish();
+
+    let preview = collect_box_selection_preview_entities(
+        &ecs,
+        room_id,
+        RoomLayer::Front,
+        Rect::new(0.0, 0.0, 48.0, 32.0),
+        &[selected].into_iter().collect(),
+        &mut sprite_manager,
+        16.0,
+    );
+
+    assert_eq!(preview, [candidate].into_iter().collect());
+    assert!(!preview.contains(&wrong_layer));
 }
 
 #[test]
