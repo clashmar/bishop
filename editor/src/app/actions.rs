@@ -9,7 +9,7 @@ use crate::gui::modals::{
     empty_prefab_exit::EmptyPrefabExitModal, empty_prefab_save::EmptyPrefabSaveModal,
     input_bindings::InputBindingsModal,
     is_modal_open, new_game::NewGameModal, rename::RenameModal, save_as::SaveAsModal,
-    world_settings::WorldSettingsModal, ModalHandler,
+    ModalHandler,
 };
 use crate::gui::panels::*;
 use crate::prefab::{PendingPrefabTransition, PrefabTransitionPrompt};
@@ -167,9 +167,6 @@ impl Editor {
             }
             EditorAction::ViewWorldArrows => {
                 self.game_editor.toggle_world_arrows();
-            }
-            EditorAction::WorldSettings => {
-                WorldSettingsModal.open(self, ctx);
             }
             EditorAction::EditorSettings => {
                 EditorSettingsModal.open(self, ctx);

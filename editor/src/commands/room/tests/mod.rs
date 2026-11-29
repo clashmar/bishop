@@ -1,5 +1,6 @@
 pub(super) use crate::app::EditorMode;
 pub(super) use crate::commands::room::{
+    copy_entities,
     copy_entity,
     AltDragCopyCmd,
     PasteEntityCmd,
@@ -35,6 +36,8 @@ mod back_layer_cmd_tests;
 mod paste_cmd_tests;
 mod resize_tilemap_cmd_tests;
 mod tile_placement_cmd_tests;
+mod world_editor_room_cmd_tests;
+mod world_editor_room_move_cmd_tests;
 
 pub(super) fn enter_room_mode() {
     with_editor(|editor| {

@@ -23,6 +23,7 @@ use crate::room::drawing::scene_overlays::{
     highlight_selected_entity,
     is_pure_placeholder,
 };
+use crate::room::entity_drag::draw_box_selection_preview;
 use crate::room::room_editor::{RoomEditor, RoomSceneSubMode};
 use crate::shared::selection::draw_selection_box;
 use crate::world::coord;
@@ -199,6 +200,7 @@ impl RoomEditor {
                     camera,
                     ecs,
                     selected_entity,
+                    self.primary_selected_entity == Some(selected_entity),
                     draw_ctx.room_id,
                     self.active_layer_state.active_layer,
                 );
@@ -215,6 +217,17 @@ impl RoomEditor {
 
             if self.drag_state.box_select_active {
                 if let Some(start) = self.drag_state.box_select_start {
+                    draw_box_selection_preview(
+                        ctx,
+                        camera,
+                        start,
+                        &self.selected_entities,
+                        ecs,
+                        draw_ctx.room_id,
+                        self.active_layer_state.active_layer,
+                        sprite_manager,
+                        grid_size,
+                    );
                     let mouse_world = coord::mouse_world_pos(ctx, camera);
                     draw_selection_box(ctx, start, mouse_world, grid_size);
                 }

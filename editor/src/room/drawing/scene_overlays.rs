@@ -43,6 +43,7 @@ impl RoomEditor {
         editor_cam: &Camera2D,
         ecs: &Ecs,
         selected: Entity,
+        is_primary: bool,
         room_id: RoomId,
         layer: RoomLayer,
     ) {
@@ -85,7 +86,9 @@ impl RoomEditor {
             let half = vec2(viewport_w, viewport_h) * 0.5;
             let top_left = pos - half;
 
-            let color = if entity == selected {
+            let color = if entity == selected && is_primary {
+                with_theme(|t| t.primary)
+            } else if entity == selected {
                 with_theme(|t| t.highlight)
             } else {
                 with_theme(|t| t.accent)
@@ -117,9 +120,9 @@ pub fn highlight_selected_entity<C: BishopContext>(
 
     let color = with_theme(|theme| {
         if is_primary {
-            theme.highlight
+            theme.primary
         } else {
-            theme.accent
+            theme.highlight
         }
     });
     ctx.draw_rectangle_lines(

@@ -9,7 +9,7 @@ use bishop::prelude::*;
 use engine_core::ui::{measure_text};
 use ::widgets::constants::layout;
 
-use crate::commands::room::EditRoomTagsCmd;
+use crate::commands::room::{EditRoomTagsCmd, RenameRoomCmd};
 use crate::editor_global::push_command;
 use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
@@ -17,14 +17,17 @@ use crate::gui::gui_constants::{self, BTN_HEIGHT};
 use crate::gui::menu_bar::menu_button;
 use crate::shared::scene_ui::inspector::InspectorContent;
 use crate::shared::scene_ui::inspector::{
-    CreateRequest, InspectorContext, InspectorOutput,
+    CreateRequest, InspectorContext, InspectorHostAction, InspectorOutput,
 };
 use engine_core::game::GameCtxMut;
 use engine_core::worlds::room::Room;
+use engine_core::worlds::RoomId;
 
-/// Editable properties for the current room.
+/// Editable properties for the current or selected room.
 pub struct RoomProperties {
     pub modules: Vec<Box<dyn PropertyModule<Room>>>,
+    world_target_room_id: Option<RoomId>,
+    selected_world_room_ids: Vec<RoomId>,
 }
 
 impl RoomProperties {
@@ -39,6 +42,29 @@ impl RoomProperties {
                 Box::new(CollapsiblePropertyModule::new(room_layers_module::RoomLayersModule::new())),
                 Box::new(CollapsiblePropertyModule::new(room_tags_module::RoomTagsModule::for_room())),
             ],
+            world_target_room_id: None,
+            selected_world_room_ids: Vec::new(),
+        }
+    }
+
+    pub(crate) fn set_world_selection(
+        &mut self,
+        primary_room_id: RoomId,
+        selected_room_ids: Vec<RoomId>,
+    ) {
+        self.world_target_room_id = Some(primary_room_id);
+        self.selected_world_room_ids = selected_room_ids;
+    }
+
+    pub(crate) fn clear_world_selection(&mut self) {
+        self.world_target_room_id = None;
+        self.selected_world_room_ids.clear();
+    }
+
+    fn target_room<'a>(&self, world: &'a engine_core::worlds::World) -> Option<&'a Room> {
+        match self.world_target_room_id {
+            Some(room_id) => world.get_room(room_id),
+            None => world.current_room(),
         }
     }
 
@@ -75,37 +101,54 @@ impl InspectorContent for RoomProperties {
     ) -> InspectorOutput {
         let mut output = InspectorOutput::default();
 
-        let create_label = "+Entity";
-        let cam_label = "+Cam";
-
-        let txt_create = measure_text(ctx, create_label, layout::HEADER_FONT_SIZE_20);
-        let txt_cam = measure_text(ctx, cam_label, layout::HEADER_FONT_SIZE_20);
-        let create_btn_w = txt_create.width + layout::WIDGET_PADDING * 2.0;
-        let cam_btn_w = txt_cam.width + layout::WIDGET_PADDING * 2.0;
-
         const BTN_MARGIN: f32 = 10.0;
-        let create_btn = Rect::new(
-            rect.x + rect.w - create_btn_w - BTN_MARGIN,
-            rect.y + gui_constants::inspector::HEADER_BUTTON_Y,
-            create_btn_w,
-            BTN_HEIGHT,
-        );
-
-        let cam_btn = Rect::new(
-            create_btn.x - layout::WIDGET_SPACING - cam_btn_w,
-            create_btn.y,
-            cam_btn_w,
-            30.0,
-        );
-
-        if menu_button(ctx, cam_btn, cam_label, false, blocked) {
-            if let Some(world) = game_ctx.world.as_deref() {
-                output.create_camera_request = Some(world.grid_size);
+        let button_y = rect.y + gui_constants::inspector::HEADER_BUTTON_Y;
+        if self.world_target_room_id.is_some() {
+            let delete_label = "-Room";
+            let delete_width =
+                measure_text(ctx, delete_label, layout::HEADER_FONT_SIZE_20).width
+                    + layout::WIDGET_PADDING * 2.0;
+            let delete_btn = Rect::new(
+                rect.x + rect.w - delete_width - BTN_MARGIN,
+                button_y,
+                delete_width,
+                BTN_HEIGHT,
+            );
+            if !self.selected_world_room_ids.is_empty()
+                && menu_button(ctx, delete_btn, delete_label, false, blocked)
+            {
+                output.host_action = Some(InspectorHostAction::DeleteRooms(
+                    self.selected_world_room_ids.clone(),
+                ));
             }
-        }
+        } else {
+            let create_label = "+Entity";
+            let cam_label = "+Cam";
+            let txt_create = measure_text(ctx, create_label, layout::HEADER_FONT_SIZE_20);
+            let txt_cam = measure_text(ctx, cam_label, layout::HEADER_FONT_SIZE_20);
+            let create_btn_w = txt_create.width + layout::WIDGET_PADDING * 2.0;
+            let cam_btn_w = txt_cam.width + layout::WIDGET_PADDING * 2.0;
+            let create_btn = Rect::new(
+                rect.x + rect.w - create_btn_w - BTN_MARGIN,
+                button_y,
+                create_btn_w,
+                BTN_HEIGHT,
+            );
+            let cam_btn = Rect::new(
+                create_btn.x - layout::WIDGET_SPACING - cam_btn_w,
+                create_btn.y,
+                cam_btn_w,
+                BTN_HEIGHT,
+            );
 
-        if menu_button(ctx, create_btn, create_label, false, blocked) {
-            output.create_request = Some(CreateRequest { parent: None });
+            if menu_button(ctx, cam_btn, cam_label, false, blocked) {
+                if let Some(world) = game_ctx.world.as_deref() {
+                    output.create_camera_request = Some(world.grid_size);
+                }
+            }
+            if menu_button(ctx, create_btn, create_label, false, blocked) {
+                output.create_request = Some(CreateRequest { parent: None });
+            }
         }
 
         output
@@ -120,15 +163,14 @@ impl InspectorContent for RoomProperties {
         _insp_ctx: &InspectorContext,
     ) -> InspectorOutput {
         let mut output = InspectorOutput::default();
-        let Some((world_id, room)) = game_ctx
-            .world
-            .as_deref()
-            .and_then(|world| world.current_room().map(|r| (world.id, r.clone())))
-        else {
+        let Some((world_id, room)) = game_ctx.world.as_deref().and_then(|world| {
+            self.target_room(world).map(|room| (world.id, room.clone()))
+        }) else {
             return output;
         };
 
         let original_tags = room.tags.clone();
+        let original_name = room.name.clone();
         let mut edited_room = room;
         let mut y = rect.y + 10.0;
         for module in &mut self.modules {
@@ -149,14 +191,24 @@ impl InspectorContent for RoomProperties {
         }
 
         let tags_changed = original_tags != edited_room.tags;
+        let name_changed = original_name != edited_room.name;
 
-        if let Some(room) = game_ctx
-            .world
-            .as_deref_mut()
-            .and_then(|world| world.current_room_mut())
-        {
-            room.name = edited_room.name.clone();
-            copy_ambient_preview(room, &edited_room);
+        if let Some(world) = game_ctx.world.as_deref_mut() {
+            let room = match self.world_target_room_id {
+                Some(room_id) => world.rooms_mut().iter_mut().find(|room| room.id == room_id),
+                None => world.current_room_mut(),
+            };
+            if let Some(room) = room {
+                copy_ambient_preview(room, &edited_room);
+            }
+        }
+
+        if name_changed {
+            push_command(Box::new(RenameRoomCmd::new(
+                world_id,
+                edited_room.id,
+                edited_room.name.clone(),
+            )));
         }
 
         if tags_changed {
@@ -181,7 +233,7 @@ impl InspectorContent for RoomProperties {
         let Some(world) = game_ctx.world.as_deref() else {
             return 0.0;
         };
-        let Some(room) = world.current_room() else {
+        let Some(room) = self.target_room(world) else {
             return 0.0;
         };
 
@@ -207,6 +259,44 @@ fn copy_ambient_preview(room: &mut Room, edited_room: &Room) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn world_selection_targets_primary_room_without_changing_current_room() {
+        let current_room_id = RoomId(1);
+        let selected_room_id = RoomId(2);
+        let mut world = engine_core::worlds::World::from_rooms(
+            engine_core::worlds::WorldId(1),
+            "test".to_owned(),
+            vec![
+                Room {
+                    id: current_room_id,
+                    name: "Current".to_owned(),
+                    ..Room::default()
+                },
+                Room {
+                    id: selected_room_id,
+                    name: "Selected".to_owned(),
+                    ..Room::default()
+                },
+            ],
+            16.0,
+        );
+        world.current_room_id = Some(current_room_id);
+        let mut properties = RoomProperties::new();
+        properties.set_world_selection(selected_room_id, vec![selected_room_id]);
+
+        assert_eq!(
+            properties.target_room(&world).map(|room| room.id),
+            Some(selected_room_id)
+        );
+        assert_eq!(world.current_room_id, Some(current_room_id));
+
+        properties.clear_world_selection();
+        assert_eq!(
+            properties.target_room(&world).map(|room| room.id),
+            Some(current_room_id)
+        );
+    }
 
     #[test]
     fn ambient_module_is_part_of_room_properties() {

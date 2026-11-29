@@ -25,7 +25,6 @@ pub mod rename_resource;
 pub mod rename_resource_folder;
 pub mod save_as;
 pub mod unsaved_exit;
-pub mod world_settings;
 
 #[derive(Default)]
 pub struct Modal {

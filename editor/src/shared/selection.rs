@@ -33,7 +33,7 @@ pub fn draw_selection_box(ctx: &mut WgpuContext, start: Vec2, end: Vec2, grid_si
     let width = max_x - min_x;
     let height = max_y - min_y;
 
-    let color = with_theme(|t| t.highlight);
+    let color = with_theme(|theme| theme.highlight);
     ctx.draw_rectangle(min_x, min_y, width, height, color.with_alpha(0.1));
     ctx.draw_rectangle_lines(
         min_x,

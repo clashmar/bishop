@@ -17,6 +17,7 @@ use bishop::prelude::*;
 use engine_core::game::GameCtxMut;
 use engine_core::ecs::*;
 use engine_core::tiles::TileDefId;
+use engine_core::worlds::RoomId;
 use engine_core::storage::editor_config;
 use widgets::{
     clear_all_input_focus, color_picker_blocks_canvas, is_click_consumed, with_theme, ScrollState,
@@ -77,6 +78,17 @@ impl Inspector {
 
     /// Selects the room-properties pane for the next draw.
     pub fn select_room(&mut self) {
+        self.room.clear_world_selection();
+        self.active = ActivePane::Room;
+    }
+
+    /// Selects a room in the world editor without changing the world's current room.
+    pub fn select_world_room(
+        &mut self,
+        primary_room_id: RoomId,
+        selected_room_ids: Vec<RoomId>,
+    ) {
+        self.room.set_world_selection(primary_room_id, selected_room_ids);
         self.active = ActivePane::Room;
     }
 
@@ -125,6 +137,7 @@ impl Inspector {
         game_ctx: &mut GameCtxMut,
         insp_ctx: &InspectorContext,
     ) -> InspectorOutput {
+        self.room.clear_world_selection();
         self.active = ActivePane::World;
         self.draw(ctx, game_ctx, insp_ctx)
     }
@@ -358,7 +371,7 @@ impl Inspector {
                 Some(ActionStripAction::CyclePrevious) => {
                     if matches!(
                         insp_ctx.command_mode,
-                        EditorMode::Game(GameEditorSubmode::Worlds)
+                        EditorMode::Game(GameEditorSubmode::Worlds) | EditorMode::World(_)
                     ) {
                         world_cycle_direction = Some(InspectorWorldCycleDirection::Previous);
                     } else {
@@ -368,7 +381,7 @@ impl Inspector {
                 Some(ActionStripAction::CycleNext) => {
                     if matches!(
                         insp_ctx.command_mode,
-                        EditorMode::Game(GameEditorSubmode::Worlds)
+                        EditorMode::Game(GameEditorSubmode::Worlds) | EditorMode::World(_)
                     ) {
                         world_cycle_direction = Some(InspectorWorldCycleDirection::Next);
                     } else {

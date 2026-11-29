@@ -134,6 +134,7 @@ impl RoomEditor {
         let inspector_ctx = InspectorContext {
             command_mode: EditorMode::Room(current_room_id),
             show_linked_prefab_metadata: false,
+            copy_selection_handled_by_host: false,
             hide_room_only_components: false,
             selected_create_parent: None,
             game_name: None,
@@ -205,6 +206,7 @@ impl RoomEditor {
         let inspector_ctx = InspectorContext {
             command_mode: EditorMode::Room(current_room_id),
             show_linked_prefab_metadata: true,
+            copy_selection_handled_by_host: self.selected_entities.len() > 1,
             hide_room_only_components: false,
             selected_create_parent: None,
             game_name: None,

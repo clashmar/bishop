@@ -30,9 +30,11 @@ impl GameEditor {
 
             let world_mouse = coord::mouse_world_pos(ctx, camera);
             let bounds = world_rect(position, vec2(texture.width(), texture.height()));
-            let is_hovered = bounds.contains(world_mouse)
-                && !self.should_block_canvas(ctx)
-                && !self.worlds_submode.is_world_drag_active();
+            let is_marquee_highlighted = self.worlds_submode.marquee_intersects(bounds);
+            let is_hovered = self.worlds_submode.should_show_hover_highlight(
+                bounds.contains(world_mouse),
+                self.should_block_canvas(ctx),
+            );
 
             ctx.draw_texture(
                 texture,
@@ -42,11 +44,13 @@ impl GameEditor {
             );
 
             let outline = if self.world_selection.primary() == Some(world_id) {
-                Some(with_theme(|theme| (theme.highlight, 3.0)))
+                Some(with_theme(|theme| (theme.primary, 3.0)))
             } else if self.world_selection.contains(world_id) {
-                Some(with_theme(|theme| (theme.accent, 2.0)))
+                Some(with_theme(|theme| (theme.highlight, 2.0)))
+            } else if is_marquee_highlighted {
+                Some(with_theme(|theme| (theme.primary, 1.5)))
             } else if is_hovered {
-                Some(with_theme(|theme| (theme.highlight, 1.5)))
+                Some(with_theme(|theme| (theme.primary, 1.5)))
             } else {
                 None
             };
