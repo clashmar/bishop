@@ -57,7 +57,7 @@ fn emission_shader_adds_source_and_normalized_halo_without_resampling_illuminati
 #[test]
 fn pixel_light_quantizes_falloff_in_target_pixels_without_quantizing_scene_sampling() {
     let wgsl = include_str!("../shaders/point_light.wgsl");
-    let webgl = include_str!("../../../web/lighting.rs");
+    let webgl = include_str!("../../../web/lighting/mod.rs");
 
     assert!(wgsl.contains("let accumulated = textureSample(t_scene, s_scene, in.uv);"));
     assert!(wgsl.contains("var sample_position = in.position.xy;"));
