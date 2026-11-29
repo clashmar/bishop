@@ -2,6 +2,15 @@ use super::*;
 use bishop::text::FontId;
 
 #[test]
+fn setting_slider_value_updates_the_runtime_value_used_by_rendering() {
+    let mut manager = MenuManager::new();
+
+    manager.set_slider_value("music_volume", 0.35);
+
+    assert_eq!(manager.slider_values.get("music_volume"), Some(&0.35));
+}
+
+#[test]
 fn label_font_selection_round_trips_with_engine_default_option() {
     let mut selected = MenuTemplate::new("font_selection".to_string());
     selected.elements.push(MenuElement::label(
@@ -221,6 +230,7 @@ fn flat_test_template() -> MenuTemplate {
                 rect: Rect::new(0.0, 0.0, 0.0, 0.0),
                 enabled: true,
                 enabled_when: MenuEnabledWhen::Always,
+                setting_binding: None,
                 visible: true,
                 z_order: 0,
                 class: None,
@@ -232,6 +242,7 @@ fn flat_test_template() -> MenuTemplate {
                 rect: Rect::new(0.0, 0.0, 0.0, 0.0),
                 enabled: true,
                 enabled_when: MenuEnabledWhen::Always,
+                setting_binding: None,
                 visible: true,
                 z_order: 0,
                 class: None,
@@ -276,6 +287,7 @@ fn grouped_test_template(on_open: &str) -> MenuTemplate {
             rect: Rect::new(0.0, 0.0, 1.0, 1.0),
             enabled: true,
             enabled_when: MenuEnabledWhen::Always,
+            setting_binding: None,
             visible: true,
             z_order: 0,
             class: None,

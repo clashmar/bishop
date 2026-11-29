@@ -1,20 +1,28 @@
-use bishop::window::{WindowConfig, WindowMode};
+use bishop::window::{DisplayMode, WindowConfig, WindowMode};
 use engine_core::game::GameDataManifest;
 use engine_core::logging::omni_error;
 #[cfg(not(target_arch = "wasm32"))]
 use engine_core::storage::editor_config::app_dir;
 use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::io;
 use std::path::Path;
+use std::rc::Rc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use uuid::Uuid;
 
 pub(super) const RUNTIME_SETTINGS_FILE: &str = "settings.ron";
 
+/// Shared runtime settings used by one game session.
+pub type RuntimeSettingsHandle = Rc<RefCell<RuntimeSettings>>;
+
+/// Shared display modes available to one game session.
+pub type RuntimeDisplayModesHandle = Rc<RefCell<Vec<DisplayMode>>>;
+
 /// Persistent player preferences for a single game.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct RuntimeSettings {
     /// Window-related preferences.
     pub window: WindowSettings,
@@ -42,15 +50,6 @@ pub struct AudioSettings {
     pub music_volume: f32,
     /// The sound-effects audio volume in the range `0.0..=1.0`.
     pub sfx_volume: f32,
-}
-
-impl Default for RuntimeSettings {
-    fn default() -> Self {
-        Self {
-            window: WindowSettings::default(),
-            audio: AudioSettings::default(),
-        }
-    }
 }
 
 impl Default for WindowSettings {
@@ -84,9 +83,9 @@ impl RuntimeSettings {
             self.window.width = defaults.width;
             self.window.height = defaults.height;
         }
-        self.audio.master_volume = clamp_volume(self.audio.master_volume);
-        self.audio.music_volume = clamp_volume(self.audio.music_volume);
-        self.audio.sfx_volume = clamp_volume(self.audio.sfx_volume);
+        self.audio.master_volume = clamp_runtime_volume(self.audio.master_volume);
+        self.audio.music_volume = clamp_runtime_volume(self.audio.music_volume);
+        self.audio.sfx_volume = clamp_runtime_volume(self.audio.sfx_volume);
         self
     }
 
@@ -143,7 +142,7 @@ pub fn save_runtime_settings(_game_id: Uuid, _settings: &RuntimeSettings) -> io:
     ))
 }
 
-fn clamp_volume(volume: f32) -> f32 {
+pub(crate) fn clamp_runtime_volume(volume: f32) -> f32 {
     if volume.is_finite() {
         volume.clamp(0.0, 1.0)
     } else {

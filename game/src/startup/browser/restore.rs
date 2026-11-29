@@ -3,6 +3,9 @@ use crate::engine::{Engine, EngineBuilder, EngineEntryMode, GameInstance, Prepar
 use crate::save_system::{RestorePhase, RuntimeSaveDocument, SaveStoreHandle};
 use crate::scripting::script_system::ScriptSystem;
 use crate::startup::save_restore::{apply_restore_phase, load_restore_document};
+use crate::startup::{
+    load_runtime_settings, RuntimeDisplayModesHandle, RuntimeSettingsHandle,
+};
 use bishop::prelude::{PlatformContext, TextureLoader};
 use engine_core::game::Game;
 use engine_core::storage::{load_game_shell_from_source, ResourceSource};
@@ -13,6 +16,8 @@ pub(super) struct PreparedBrowserRestore {
     builder: EngineBuilder,
     prepared: PreparedGameInstance,
     document: RuntimeSaveDocument,
+    runtime_settings: RuntimeSettingsHandle,
+    display_modes: RuntimeDisplayModesHandle,
 }
 
 /// Rebuilds a browser session from authored resources and its latest durable save.
@@ -36,6 +41,9 @@ pub(super) fn prepare_browser_game_restore(
     textures: &impl TextureLoader,
     save_store: SaveStoreHandle,
 ) -> Result<PreparedBrowserRestore, String> {
+    let runtime_settings = Rc::new(RefCell::new(load_runtime_settings(game.id)));
+    let display_modes = Rc::new(RefCell::new(Vec::new()));
+    let game_id = game.id;
     let builder = browser_builder(&source, EngineEntryMode::Playing, save_store)?;
     game.runtime_source = Some(source.clone());
     let save_runtime = SaveRuntime::new(
@@ -50,18 +58,34 @@ pub(super) fn prepare_browser_game_restore(
         &builder.lua,
         &prepared.game.script_manager.event_bus,
         &source,
+        runtime_settings.clone(),
+        display_modes.clone(),
+        game_id,
     )
     .map_err(|error| format!("restore main.lua: {error}"))?;
-    Ok(PreparedBrowserRestore { builder, prepared, document })
+    Ok(PreparedBrowserRestore {
+        builder,
+        prepared,
+        document,
+        runtime_settings,
+        display_modes,
+    })
 }
 
 fn assemble_restored_browser_game(
     ctx: PlatformContext,
     restore: PreparedBrowserRestore,
 ) -> Result<Engine, String> {
-    let PreparedBrowserRestore { mut builder, prepared, document } = restore;
+    let PreparedBrowserRestore {
+        mut builder,
+        prepared,
+        document,
+        runtime_settings,
+        display_modes,
+    } = restore;
     let instance = {
         let mut context = ctx.borrow_mut();
+        *display_modes.borrow_mut() = context.available_display_modes();
         GameInstance::from_prepared(&mut *context, prepared, &mut builder.camera_manager)
     };
     let game_instance = Rc::new(RefCell::new(instance));
@@ -69,7 +93,7 @@ fn assemble_restored_browser_game(
         builder.save_providers.clone(), builder.pending_quit_to_title.clone(),
         builder.save_store.clone(),
     );
-    let mut engine = builder.into_engine(game_instance, ctx, save_runtime, false)?;
+    let mut engine = builder.into_engine(game_instance, ctx, save_runtime, false, runtime_settings)?;
     {
         let mut game_ref = engine.game_instance.borrow_mut();
         let game_ctx = game_ref.game.ctx_mut();

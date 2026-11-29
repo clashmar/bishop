@@ -28,6 +28,7 @@ pub use runtime_icon::{
 };
 pub use runtime_settings::{
     load_runtime_settings, load_runtime_settings_for_executable, save_runtime_settings,
-    AudioSettings, RuntimeSettings,
+    AudioSettings, RuntimeDisplayModesHandle, RuntimeSettings, RuntimeSettingsHandle,
     WindowSettings,
 };
+pub(crate) use runtime_settings::clamp_runtime_volume;

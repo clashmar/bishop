@@ -116,7 +116,10 @@ impl<A: BishopApp + 'static> ApplicationHandler for WgpuAppRunner<A> {
         apply_native_icons(&window, &self.config);
 
         match WgpuContext::new_sync(window.clone()) {
-            Ok(ctx) => self.ctx = Some(Rc::new(RefCell::new(ctx))),
+            Ok(mut ctx) => {
+                ctx.set_window_mode(self.config.mode, self.config.width, self.config.height);
+                self.ctx = Some(Rc::new(RefCell::new(ctx)));
+            }
             Err(e) => {
                 eprintln!("Failed to create WgpuContext: {e}");
                 event_loop.exit();

@@ -9,6 +9,7 @@ pub mod menu_module;
 pub mod particle_module;
 pub mod prefab_module;
 pub mod save_module;
+pub mod settings_module;
 pub mod spatial_module;
 pub mod text_module;
 pub mod theme_module;
@@ -32,6 +33,10 @@ mod grid_module_tests;
 #[cfg(test)]
 #[path = "tests/save_module_tests.rs"]
 mod save_module_tests;
+
+#[cfg(test)]
+#[path = "tests/settings_module_tests.rs"]
+mod settings_module_tests;
 
 #[cfg(test)]
 #[path = "tests/spatial_module_tests.rs"]

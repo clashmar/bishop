@@ -6,7 +6,7 @@ use crate::save_system::{
 };
 use crate::scripting::script_system::ScriptSystem;
 use crate::startup::StartupAsset;
-use crate::startup::{prepare_browser_game, prepare_browser_game_direct};
+use crate::startup::{prepare_browser_game, prepare_browser_game_direct, RuntimeSettings};
 use bishop::prelude::{Texture2D, TextureLoader, Vec2};
 use engine_core::constants::paths;
 use engine_core::ecs::{Active, CurrentRoom, Player, PlayerProxy, Script, ScriptId, Transform, WorldEntry};
@@ -99,7 +99,15 @@ fn browser_script_when_main_is_missing_reports_path_without_silent_success() {
     install_prefetched(&lua, source.prefetched_lua_sources().unwrap()).unwrap();
     let main = Path::new(paths::SCRIPTS_FOLDER).join(lua_files::MAIN);
 
-    let error = ScriptSystem::init_from_source(&lua, &EventBus::default(), &source).unwrap_err();
+    let error = ScriptSystem::init_from_source(
+        &lua,
+        &EventBus::default(),
+        &source,
+        Rc::new(RefCell::new(RuntimeSettings::default())),
+        Rc::new(RefCell::new(Vec::new())),
+        Uuid::nil(),
+    )
+    .unwrap_err();
 
     assert!(error.to_string().contains(ResourceKey::from_native(&main).unwrap().as_str()), "{error}");
 }
@@ -117,7 +125,15 @@ fn browser_script_when_prefetched_runs_globals_main_and_theme_module() {
     let lua = Lua::new();
     install_prefetched(&lua, source.prefetched_lua_sources().unwrap()).unwrap();
 
-    ScriptSystem::init_from_source(&lua, &EventBus::default(), &source).unwrap();
+    ScriptSystem::init_from_source(
+        &lua,
+        &EventBus::default(),
+        &source,
+        Rc::new(RefCell::new(RuntimeSettings::default())),
+        Rc::new(RefCell::new(Vec::new())),
+        Uuid::nil(),
+    )
+    .unwrap();
 
     assert_eq!(lua.globals().get::<String>("browser_loaded").unwrap(), "prefetched-theme");
 }

@@ -16,13 +16,16 @@ use super::render::{
     LightingRenderer, PrimitiveRenderer, TextRenderer, TextureRenderer,
 };
 use super::state::{GraphicsState, GraphicsStateError, TimeState};
+use super::window_mode_transition::{DeferredWindowMode, WindowModeRequest};
 use crate::Rect;
 use crate::camera::Camera2D;
 use crate::input::{KeyboardMouseState, MouseWheelKind};
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use crate::input::GamepadState;
 use crate::types::Color;
-use crate::window::CursorIcon;
+use crate::window::{
+    normalize_display_modes, resolve_window_mode, CursorIcon, DisplayMode, WindowMode,
+};
 
 /// A recorded draw call, capturing which renderer and which vertex/batch range to replay.
 enum DrawSegment {
@@ -60,6 +63,7 @@ pub struct WgpuContext {
     scale_factor: f32,
     current_surface_texture: Option<wgpu::SurfaceTexture>,
     current_surface_view: Option<wgpu::TextureView>,
+    deferred_window_mode: DeferredWindowMode,
     has_cleared_this_frame: bool,
     saved_has_cleared: bool,
     saved_surface_view: Option<wgpu::TextureView>,
@@ -111,6 +115,7 @@ impl WgpuContext {
             scale_factor,
             current_surface_texture: None,
             current_surface_view: None,
+            deferred_window_mode: DeferredWindowMode::default(),
             has_cleared_this_frame: false,
             saved_has_cleared: false,
             saved_surface_view: None,
@@ -357,18 +362,86 @@ impl WgpuContext {
         self.window.set_cursor(convert_cursor_icon(icon));
     }
 
-    /// Toggles fullscreen mode and returns the new state.
-    pub fn toggle_fullscreen(&mut self) -> bool {
-        self.fullscreen = !self.fullscreen;
-        let fullscreen_mode = if self.fullscreen {
-            Some(Fullscreen::Borderless(None))
-        } else {
-            None
+    /// Returns the current monitor's supported display modes.
+    pub fn available_display_modes(&self) -> Vec<DisplayMode> {
+        self.window
+            .current_monitor()
+            .map(|monitor| {
+                normalize_display_modes(monitor.video_modes().map(|mode| DisplayMode {
+                    width: mode.size().width,
+                    height: mode.size().height,
+                    refresh_rate_millihertz: mode.refresh_rate_millihertz(),
+                }))
+            })
+            .unwrap_or_default()
+    }
+
+    /// Applies a window mode and returns the mode selected by the platform.
+    pub fn set_window_mode(&mut self, requested: WindowMode, width: u32, height: u32) -> WindowMode {
+        let request = WindowModeRequest {
+            mode: requested,
+            width,
+            height,
         };
-        self.window.set_fullscreen(fullscreen_mode);
+        if self.deferred_window_mode.defer_while_surface_active(
+            self.current_surface_texture.is_some(),
+            request,
+        ) {
+            return resolve_window_mode(
+                requested,
+                width,
+                height,
+                &self.available_display_modes(),
+            )
+            .0;
+        }
+        self.apply_window_mode_now(request)
+    }
+
+    fn apply_window_mode_now(&mut self, request: WindowModeRequest) -> WindowMode {
+        let monitor = self.window.current_monitor();
+        let available_modes = self.available_display_modes();
+        let (mode, selected) =
+            resolve_window_mode(request.mode, request.width, request.height, &available_modes);
+        let fullscreen = match (mode, selected, monitor) {
+            (WindowMode::Windowed, _, _) => None,
+            (WindowMode::BorderlessFullscreen, _, _) => Some(Fullscreen::Borderless(None)),
+            (WindowMode::ExclusiveFullscreen, Some(selected), Some(monitor)) => monitor
+                .video_modes()
+                .filter(|mode| {
+                    mode.size().width == selected.width && mode.size().height == selected.height
+                })
+                .max_by_key(|mode| mode.refresh_rate_millihertz())
+                .map(Fullscreen::Exclusive)
+                .or(Some(Fullscreen::Borderless(None))),
+            (WindowMode::ExclusiveFullscreen, _, _) => Some(Fullscreen::Borderless(None)),
+        };
+        self.window.set_fullscreen(fullscreen);
+        if mode == WindowMode::Windowed {
+            let _ = self.window.request_inner_size(winit::dpi::LogicalSize::new(
+                request.width,
+                request.height,
+            ));
+        }
+        self.fullscreen = mode != WindowMode::Windowed;
+        self.scale_factor = self.window.scale_factor() as f32;
         let size = self.window.inner_size();
         self.graphics.resize(size.width, size.height);
-        self.fullscreen
+        if mode == WindowMode::ExclusiveFullscreen && selected.is_none() {
+            WindowMode::BorderlessFullscreen
+        } else {
+            mode
+        }
+    }
+
+    /// Toggles fullscreen mode and returns the new state.
+    pub fn toggle_fullscreen(&mut self) -> bool {
+        let mode = if self.fullscreen {
+            WindowMode::Windowed
+        } else {
+            WindowMode::BorderlessFullscreen
+        };
+        self.set_window_mode(mode, 800, 600) != WindowMode::Windowed
     }
 
     /// Returns whether the window is currently in fullscreen mode.
@@ -889,6 +962,10 @@ impl WgpuContext {
             self.time.set_present_wait(std::time::Instant::now());
         }
         self.current_surface_view = None;
+        // Window mode changes may reconfigure the surface, so apply them after its output is released
+        if let Some(request) = self.deferred_window_mode.take_after_present() {
+            self.apply_window_mode_now(request);
+        }
 
         Ok(())
     }

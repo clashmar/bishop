@@ -91,7 +91,8 @@ pub fn engine_relative_path(filename: &str) -> PathBuf {
         | lua_files::SAVE
         | lua_files::SPATIAL
         | lua_files::GRID
-        | lua_files::TEXT => PathBuf::from(lua_dirs::RUNTIME).join(filename),
+        | lua_files::TEXT
+        | lua_files::SETTINGS => PathBuf::from(lua_dirs::RUNTIME).join(filename),
         lua_files::MENU | lua_files::THEME | lua_files::COLOR => {
             PathBuf::from(lua_dirs::UI).join(filename)
         }
@@ -123,7 +124,8 @@ pub fn engine_require_path(filename: &str) -> String {
         | lua_files::SAVE
         | lua_files::SPATIAL
         | lua_files::GRID
-        | lua_files::TEXT => format!("{}.{}.{}", lua_dirs::ENGINE, lua_dirs::RUNTIME, stem),
+        | lua_files::TEXT
+        | lua_files::SETTINGS => format!("{}.{}.{}", lua_dirs::ENGINE, lua_dirs::RUNTIME, stem),
         lua_files::MENU | lua_files::THEME | lua_files::COLOR => {
             format!("{}.{}.{}", lua_dirs::ENGINE, lua_dirs::UI, stem)
         }
@@ -221,6 +223,24 @@ fn generate_luacheckrc(engine_glob: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn settings_api_file_uses_runtime_engine_paths() {
+        assert_eq!(
+            engine_relative_path(lua_files::SETTINGS),
+            PathBuf::from(lua_dirs::RUNTIME).join(lua_files::SETTINGS),
+        );
+        assert_eq!(
+            engine_require_path(lua_files::SETTINGS),
+            format!(
+                "{}.{}.{}",
+                lua_dirs::ENGINE,
+                lua_dirs::RUNTIME,
+                Path::new(lua_files::SETTINGS).file_stem().unwrap().to_str().unwrap(),
+            ),
+        );
+    }
 
     #[test]
     fn globals_prelude_exports_worlds_and_entries_tables() {

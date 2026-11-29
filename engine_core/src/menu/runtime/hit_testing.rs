@@ -38,7 +38,11 @@ fn collect_focus_targets(
         }
 
         match &element.kind {
-            MenuElementKind::Button(_) | MenuElementKind::Slider(_) if element.enabled => {
+            MenuElementKind::Button(_)
+            | MenuElementKind::Slider(_)
+            | MenuElementKind::Dropdown(_)
+                if element.enabled =>
+            {
                 targets.push(FocusTarget {
                     focus: MenuFocus::new(element_index),
                     rect: normalized_rect_to_screen(element.rect, canvas_origin, canvas_size),
@@ -55,7 +59,9 @@ fn collect_focus_targets(
 
                     let is_focusable = matches!(
                         child.element.kind,
-                        MenuElementKind::Button(_) | MenuElementKind::Slider(_)
+                        MenuElementKind::Button(_)
+                            | MenuElementKind::Slider(_)
+                            | MenuElementKind::Dropdown(_)
                     );
 
                     if is_focusable && child.element.enabled {

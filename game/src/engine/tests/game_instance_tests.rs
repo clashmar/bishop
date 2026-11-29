@@ -5,6 +5,7 @@ use crate::save_system::{FileSaveStore, SaveProviderRegistry};
 use crate::scripting::lua_ctx::register_save_lua_context;
 use crate::scripting::modules::entity_module::{lua_entity_handle, EntityHandle};
 use crate::scripting::script_system::ScriptSystem;
+use crate::startup::RuntimeSettings;
 use engine_core::camera::CameraManager;
 use engine_core::constants::paths;
 use engine_core::ecs::{
@@ -219,7 +220,13 @@ fn full_runtime_init_executes_globals_prelude_once_before_main() {
 
     let lua = Lua::new();
     let prepared = GameInstance::prepare_loaded_game(&lua, game).unwrap();
-    ScriptSystem::init(&lua, &prepared.game.script_manager.event_bus);
+    ScriptSystem::init(
+        &lua,
+        &prepared.game.script_manager.event_bus,
+        Rc::new(RefCell::new(RuntimeSettings::default())),
+        Rc::new(RefCell::new(Vec::new())),
+        prepared.game.id,
+    );
 
     assert_eq!(lua.globals().get::<String>("bootstrap_order").unwrap(), "gm");
     assert_eq!(lua.globals().get::<String>("saw_input").unwrap(), "space");
@@ -547,7 +554,13 @@ fn prepare_loaded_game_can_activate_demo_runtime_scripts() {
     let mut prepared = GameInstance::prepare_loaded_game(&lua, game).unwrap();
 
     register_demo_save_ctx(&lua);
-    ScriptSystem::init(&lua, &prepared.game.script_manager.event_bus);
+    ScriptSystem::init(
+        &lua,
+        &prepared.game.script_manager.event_bus,
+        Rc::new(RefCell::new(RuntimeSettings::default())),
+        Rc::new(RefCell::new(Vec::new())),
+        prepared.game.id,
+    );
     ScriptSystem::activate_entity_scripts(
         &lua,
         &mut prepared.game.ecs,

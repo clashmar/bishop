@@ -11,7 +11,7 @@ use crate::platform::PlatformControl;
 use crate::text::{FontId, Text, TextDimensions, TextParams};
 use crate::time::Time;
 use crate::types::{Color, Texture2D, Vec2};
-use crate::window::Window;
+use crate::window::{DisplayMode, Window, WindowMode};
 use crate::TextureLoader;
 
 impl Input for WgpuContext {
@@ -345,6 +345,14 @@ impl Window for WgpuContext {
 
     fn toggle_fullscreen(&mut self) -> bool {
         self.toggle_fullscreen()
+    }
+
+    fn available_display_modes(&self) -> Vec<DisplayMode> {
+        self.available_display_modes()
+    }
+
+    fn set_window_mode(&mut self, mode: WindowMode, width: u32, height: u32) -> WindowMode {
+        self.set_window_mode(mode, width, height)
     }
 
     fn is_fullscreen(&self) -> bool {

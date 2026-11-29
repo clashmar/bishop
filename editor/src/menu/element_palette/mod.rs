@@ -83,6 +83,27 @@ impl ElementPalette {
         }
 
         if self
+            .draw_palette_item(ctx, rect, &mut y, DropdownElement::KIND_NAME, blocked)
+            .is_some()
+        {
+            clicked_kind = Some(MenuElementKind::Dropdown(DropdownElement {
+                key: "dropdown".to_string(),
+                options: vec![
+                    DropdownOption {
+                        value: "first".to_string(),
+                        label: "First option".to_string(),
+                    },
+                    DropdownOption {
+                        value: "second".to_string(),
+                        label: "Second option".to_string(),
+                    },
+                ],
+                default_value: "first".to_string(),
+                ..Default::default()
+            }));
+        }
+
+        if self
             .draw_palette_item(ctx, rect, &mut y, PanelElement::KIND_NAME, blocked)
             .is_some()
         {
@@ -147,7 +168,7 @@ impl ElementPalette {
 
     fn calculate_content_height(&self) -> f32 {
         let header_height = 24.0;
-        let item_count = 5;
+        let item_count = 6;
         let items_height = (PALETTE_ITEM_HEIGHT + PALETTE_SPACING) * item_count as f32;
         header_height + items_height + 16.0
     }

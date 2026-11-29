@@ -13,7 +13,13 @@ use std::fs;
 use widgets::MouseButton;
 
 mod availability;
+mod dropdown;
 mod source_loading;
+mod setting_bindings;
+#[cfg(test)]
+#[path = "menu_manager/setting_bindings_tests.rs"]
+mod setting_bindings_tests;
+pub use setting_bindings::{MenuSettingBinding, MenuSettingControl};
 
 /// Manages menu templates, active menu stack, and navigation.
 pub struct MenuManager {
@@ -33,6 +39,8 @@ pub struct MenuManager {
     viewport: Rect,
     /// Current values for slider elements, keyed by slider key.
     slider_values: HashMap<String, f32>,
+    /// Current values for dropdown elements, keyed by their selection key.
+    dropdown_values: HashMap<String, String>,
     /// Hold-to-repeat state for the currently focused slider.
     slider_repeat: SliderRepeatState,
     /// Tracks the last focusable element the mouse was over, for hover detection.
@@ -41,6 +49,8 @@ pub struct MenuManager {
     pending_session_action: Option<MenuSessionAction>,
     /// Whether a committed latest save exists for menu availability conditions.
     latest_save_available: bool,
+    /// Runtime availability for elements linked to optional settings.
+    setting_availability: HashMap<(String, String), bool>,
     /// Pending on_open script name, set by open_menu, consumed by invoke_on_open.
     pending_on_open: Option<String>,
 }
@@ -108,10 +118,12 @@ impl MenuManager {
             action_handler: Box::new(NoOpActionHandler),
             viewport: Rect::new(0.0, 0.0, 1.0, 1.0),
             slider_values: HashMap::new(),
+            dropdown_values: HashMap::new(),
             slider_repeat: SliderRepeatState::default(),
             last_hovered_focus: None,
             pending_session_action: None,
             latest_save_available: false,
+            setting_availability: HashMap::new(),
             pending_on_open: None,
         };
         for template in default_menus() {
@@ -162,6 +174,16 @@ impl MenuManager {
     /// Returns a reference to a registered template by id.
     pub fn get_template(&self, id: &str) -> Option<&MenuTemplate> {
         self.templates.get(id)
+    }
+
+    /// Sets the current value for a slider key without dispatching a change event.
+    pub fn set_slider_value(&mut self, key: impl Into<String>, value: f32) {
+        self.slider_values.insert(key.into(), value);
+    }
+
+    /// Returns the current value for a slider key.
+    pub fn slider_value(&self, key: &str) -> Option<f32> {
+        self.slider_values.get(key).copied()
     }
 
     /// Sets the enabled state of a named element in a menu template.
@@ -330,6 +352,12 @@ impl MenuManager {
                 self.slider_repeat.reset();
             }
 
+            let focused_dropdown_key = template
+                .get_element_at_focus(&self.focus)
+                .and_then(|element| match &element.kind {
+                    MenuElementKind::Dropdown(dropdown) => Some(dropdown.key.clone()),
+                    _ => None,
+                });
             let focused_slider = template.get_element_at_focus(&self.focus).and_then(|el| {
                 if let MenuElementKind::Slider(slider) = &el.kind {
                     Some((
@@ -344,7 +372,26 @@ impl MenuManager {
                 }
             });
 
-            if let Some((key, step, min, max, default_value)) = focused_slider {
+            if let Some(key) = focused_dropdown_key {
+                if left_pressed || right_pressed {
+                    let direction = if right_pressed { 1 } else { -1 };
+                    let next_value = template
+                        .get_element_at_focus(&self.focus)
+                        .and_then(|element| match &element.kind {
+                            MenuElementKind::Dropdown(dropdown) => dropdown::next_dropdown_value(
+                                self.dropdown_values.get(&key).map(String::as_str),
+                                &dropdown.default_value,
+                                &dropdown.options,
+                                direction,
+                            ),
+                            _ => None,
+                        });
+                    if let Some(value) = next_value {
+                        self.select_dropdown_value(&key, value);
+                    }
+                }
+                self.slider_repeat.reset();
+            } else if let Some((key, step, min, max, default_value)) = focused_slider {
                 if let Some(direction) = self.slider_repeat.next_adjustment(
                     ctx.get_time(),
                     left_pressed,
@@ -435,6 +482,7 @@ impl MenuManager {
                 self.viewport,
                 &self.focus,
                 &mut self.slider_values,
+                &mut self.dropdown_values,
                 text_manager,
                 text_settings,
                 font_manager,

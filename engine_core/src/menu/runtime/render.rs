@@ -15,6 +15,7 @@ pub(crate) fn render_active_menu<C: BishopContext>(
     viewport: Rect,
     focus: &MenuFocus,
     slider_values: &mut HashMap<String, f32>,
+    dropdown_values: &mut HashMap<String, String>,
     text_manager: &TextManager,
     text_settings: &GameTextSettings,
     font_manager: &mut FontManager,
@@ -29,6 +30,7 @@ pub(crate) fn render_active_menu<C: BishopContext>(
         viewport,
         focus,
         slider_values,
+        dropdown_values,
         text_manager,
         text_settings,
         font_manager,
@@ -47,6 +49,7 @@ pub fn render_menu_elements<C: BishopContext>(
     viewport: Rect,
     focus: &MenuFocus,
     slider_values: &mut HashMap<String, f32>,
+    dropdown_values: &mut HashMap<String, String>,
     text_manager: &TextManager,
     text_settings: &GameTextSettings,
     font_manager: &mut FontManager,
@@ -66,6 +69,7 @@ pub fn render_menu_elements<C: BishopContext>(
         canvas_size: Vec2::new(viewport.w, viewport.h),
         focus,
         slider_values,
+        dropdown_values,
         triggered_action: &mut triggered_action,
         current_element_index: 0,
     };
@@ -96,6 +100,7 @@ pub(crate) struct RenderEnv<'a> {
     pub(crate) canvas_size: Vec2,
     pub(crate) focus: &'a MenuFocus,
     pub(crate) slider_values: &'a mut HashMap<String, f32>,
+    pub(crate) dropdown_values: &'a mut HashMap<String, String>,
     pub(crate) triggered_action: &'a mut Option<MenuAction>,
     pub(crate) current_element_index: usize,
 }
@@ -110,6 +115,9 @@ fn render_element<C: BishopContext>(ctx: &mut C, element: &MenuElement, env: &mu
         MenuElementKind::Panel(p) => p.render(ctx, element, screen_rect, false, env),
         MenuElementKind::Slider(s) => s.render(ctx, element, screen_rect, is_focused, env),
         MenuElementKind::LayoutGroup(g) => g.render(ctx, element, screen_rect, false, env),
+        MenuElementKind::Dropdown(dropdown) => {
+            dropdown.render(ctx, element, screen_rect, is_focused, env)
+        }
     };
 
     if let Some(a) = action {
