@@ -9,7 +9,6 @@ use std::cell::RefCell;
 use std::io;
 use std::path::Path;
 use std::rc::Rc;
-#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use uuid::Uuid;
 

@@ -12,6 +12,8 @@ use crate::startup::{
     load_runtime_settings, RuntimeDisplayModesHandle, RuntimeSettingsHandle,
 };
 use bishop::prelude::{PlatformContext, TextureLoader};
+#[cfg(target_arch = "wasm32")]
+use bishop::window::Window;
 use engine_core::assets::AssetKey;
 use engine_core::game::Game;
 use engine_core::scripting::install_prefetched;
