@@ -2,6 +2,7 @@ pub(crate) mod actions;
 mod animation;
 mod canvas;
 mod movement;
+mod occluder_movement;
 pub(crate) mod selection;
 mod shortcuts;
 
@@ -16,9 +17,11 @@ use crate::gui::inspector::shell::Inspector;
 use crate::gui::menu_bar::draw_top_panel_full;
 use crate::room::collider_drag::ColliderHandleDragState;
 use crate::room::drawing::{
-    draw_editor_collider, draw_entity_interaction_guides, draw_pivot_marker, highlight_selected_entity,
+    draw_editor_collider, draw_editor_occluder, draw_entity_interaction_guides, draw_pivot_marker,
+    highlight_selected_entity,
 };
 use crate::room::interactable_drag::InteractableHandleDragState;
+use crate::room::occluder_drag::OccluderHandleDragState;
 use crate::shared::input::canvas_blocked_by_global_ui;
 use crate::shared::scene_ui::inspector::{CreateRequest, InspectorContext};
 use crate::shared::selection::draw_selection_box;
@@ -65,6 +68,7 @@ pub(crate) struct PrefabDragState {
     pub box_select_active: bool,
     pub collider_drag: ColliderHandleDragState,
     pub interactable_drag: InteractableHandleDragState,
+    pub occluder_drag: OccluderHandleDragState,
 }
 
 pub struct PrefabEditor {
@@ -200,6 +204,7 @@ impl PrefabEditor {
 
         if let Some(selected_entity) = self.single_selected_entity() {
             draw_editor_collider(ctx, game_ctx.ecs, selected_entity, PREFAB_EDITOR_GRID_SIZE);
+            draw_editor_occluder(ctx, game_ctx.ecs, selected_entity, PREFAB_EDITOR_GRID_SIZE);
             draw_entity_interaction_guides(ctx, game_ctx.ecs, selected_entity, PREFAB_EDITOR_GRID_SIZE);
         }
 

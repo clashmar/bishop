@@ -7,6 +7,9 @@ use super::gl_context::{GlContext, WebContext};
 use super::target::WebRenderTarget;
 use crate::material::{AmbientPassParams, PointLightPassParams};
 
+mod occlusion;
+use occlusion::OcclusionMaskRenderer;
+
 pub(super) const VERTEX_SHADER: &str = "#version 300 es
 layout(location = 0) in vec2 a_position;
 layout(location = 1) in vec2 a_uv;
@@ -42,6 +45,8 @@ const POINT_FRAGMENT_SHADER: &str = "#version 300 es
 precision highp float;
 in vec2 v_uv;
 uniform sampler2D u_scene;
+uniform sampler2D u_illumination;
+uniform bool u_has_visibility_mask;
 uniform vec2 u_center;
 uniform vec2 u_resolution;
 uniform vec3 u_color;
@@ -77,6 +82,9 @@ void main() {
         falloff = pow(normalized, max(u_attenuation, 0.0));
     }
     vec3 direct_radiance = u_color * max(u_intensity, 0.0) * falloff;
+    if (u_has_visibility_mask) {
+        direct_radiance *= texture(u_illumination, v_uv).a;
+    }
     out_color = vec4(encode_radiance(decode_radiance(accumulated.rgb) + direct_radiance), accumulated.a);
 }
 ";
@@ -112,6 +120,7 @@ struct PassProgram {
     program: glow::Program,
     scene: glow::UniformLocation,
     illumination: Option<glow::UniformLocation>,
+    has_visibility_mask: Option<glow::UniformLocation>,
     resolution: Option<glow::UniformLocation>,
     color: glow::UniformLocation,
     exposure: Option<glow::UniformLocation>,
@@ -134,7 +143,22 @@ impl PassProgram {
     ) -> Result<Self, String> {
         let program = unsafe { link_program(&owner.gl, VERTEX_SHADER, fragment_source)? };
         let gl = &owner.gl;
-        let locations = unsafe {
+        let (
+            scene,
+            resolution,
+            color,
+            exposure,
+            darkness,
+            center,
+            intensity,
+            radius,
+            attenuation,
+            pixel_size,
+            pixelated,
+            pixel_grid_origin,
+            illumination,
+            has_visibility_mask,
+        ) = unsafe {
             (
                 gl.get_uniform_location(program, "u_scene"),
                 gl.get_uniform_location(program, "u_resolution"),
@@ -149,47 +173,59 @@ impl PassProgram {
                 gl.get_uniform_location(program, "u_pixelated"),
                 gl.get_uniform_location(program, "u_pixel_grid_origin"),
                 gl.get_uniform_location(program, "u_illumination"),
+                gl.get_uniform_location(program, "u_has_visibility_mask"),
             )
         };
-        let (Some(scene), Some(color)) = (locations.0, locations.2) else {
+        let (Some(scene), Some(color)) = (scene, color) else {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 lighting shader is missing required uniforms".to_owned());
         };
-        if !ambient && locations.1.is_none() {
+        if !ambient && resolution.is_none() {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 lighting shader is missing resolution uniform".to_owned());
         }
-        if ambient && (locations.3.is_none() || locations.4.is_none()) {
+        if ambient && (exposure.is_none() || darkness.is_none()) {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 ambient shader is missing ambient uniforms".to_owned());
         }
         if !ambient && !composite
-            && [locations.5.as_ref(), locations.6.as_ref(), locations.7.as_ref(), locations.8.as_ref(), locations.9.as_ref(), locations.10.as_ref(), locations.11.as_ref()]
-                .into_iter()
-                .any(|location| location.is_none())
+            && [
+                center.as_ref(),
+                intensity.as_ref(),
+                radius.as_ref(),
+                attenuation.as_ref(),
+                pixel_size.as_ref(),
+                pixelated.as_ref(),
+                pixel_grid_origin.as_ref(),
+                illumination.as_ref(),
+                has_visibility_mask.as_ref(),
+            ]
+            .into_iter()
+            .any(|location| location.is_none())
         {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 point-light shader is missing point uniforms".to_owned());
         }
-        if composite && locations.12.is_none() {
+        if composite && illumination.is_none() {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 composite shader is missing illumination uniform".to_owned());
         }
         Ok(Self {
             program,
             scene,
-            illumination: locations.12,
-            resolution: locations.1,
+            illumination,
+            has_visibility_mask,
+            resolution,
             color,
-            exposure: locations.3,
-            darkness: locations.4,
-            center: locations.5,
-            intensity: locations.6,
-            radius: locations.7,
-            attenuation: locations.8,
-            pixel_size: locations.9,
-            pixelated: locations.10,
-            pixel_grid_origin: locations.11,
+            exposure,
+            darkness,
+            center,
+            intensity,
+            radius,
+            attenuation,
+            pixel_size,
+            pixelated,
+            pixel_grid_origin,
         })
     }
 }
@@ -201,11 +237,13 @@ pub(crate) struct WebLightingRenderer {
     ambient: PassProgram,
     point: PassProgram,
     composite: PassProgram,
+    occlusion: OcclusionMaskRenderer,
 }
 
 impl WebLightingRenderer {
     pub(crate) fn new(owner: Rc<GlContext>) -> Result<Self, String> {
         owner.make_current()?;
+        let occlusion = OcclusionMaskRenderer::new(Rc::clone(&owner))?;
         let ambient = PassProgram::new(&owner, AMBIENT_FRAGMENT_SHADER, true, false)?;
         let point = match PassProgram::new(&owner, POINT_FRAGMENT_SHADER, false, false) {
             Ok(point) => point,
@@ -257,7 +295,7 @@ impl WebLightingRenderer {
             owner.gl.bind_vertex_array(None);
             owner.gl.bind_buffer(glow::ARRAY_BUFFER, None);
         }
-        Ok(Self { owner, vao, buffer, ambient, point, composite })
+        Ok(Self { owner, vao, buffer, ambient, point, composite, occlusion })
     }
 
     fn ambient(&self, source: &WebRenderTarget, destination: &WebRenderTarget, params: AmbientPassParams) -> Result<(), String> {
@@ -269,8 +307,14 @@ impl WebLightingRenderer {
         })
     }
 
-    fn point(&self, source: &WebRenderTarget, destination: &WebRenderTarget, params: PointLightPassParams) -> Result<(), String> {
-        self.draw(source, None, destination, &self.point, |gl, uniforms, width, height| unsafe {
+    fn point(
+        &self,
+        source: &WebRenderTarget,
+        destination: &WebRenderTarget,
+        visibility_mask: Option<&WebRenderTarget>,
+        params: PointLightPassParams,
+    ) -> Result<(), String> {
+        self.draw(source, visibility_mask, destination, &self.point, |gl, uniforms, width, height| unsafe {
             gl.uniform_2_f32(uniforms.resolution.as_ref(), width as f32, height as f32);
             gl.uniform_3_f32(Some(&uniforms.color), params.color[0], params.color[1], params.color[2]);
             gl.uniform_2_f32(uniforms.center.as_ref(), params.center[0], params.center[1]);
@@ -279,12 +323,22 @@ impl WebLightingRenderer {
             gl.uniform_1_f32(uniforms.attenuation.as_ref(), params.attenuation.max(0.0));
             gl.uniform_1_f32(uniforms.pixel_size.as_ref(), params.pixel_size.max(1.0));
             gl.uniform_1_i32(uniforms.pixelated.as_ref(), i32::from(params.pixelated));
+            gl.uniform_1_i32(uniforms.has_visibility_mask.as_ref(), i32::from(visibility_mask.is_some()));
             gl.uniform_2_f32(
                 uniforms.pixel_grid_origin.as_ref(),
                 params.pixel_grid_origin[0],
                 params.pixel_grid_origin[1],
             );
         })
+    }
+
+    fn visibility_mask(
+        &self,
+        occluders: &WebRenderTarget,
+        destination: &WebRenderTarget,
+        params: PointLightPassParams,
+    ) -> Result<(), String> {
+        self.occlusion.render(self, occluders, destination, params)
     }
 
     fn composite(
@@ -317,7 +371,7 @@ impl WebLightingRenderer {
             pass.program,
             "lighting",
             &pass.scene,
-            pass.illumination.as_ref(),
+            secondary_source.and(pass.illumination.as_ref()),
             |gl, width, height| set_uniforms(gl, pass, width, height),
         )
     }
@@ -467,11 +521,29 @@ impl WebContext {
         self.lighting_renderer.ambient(source, destination, params)
     }
 
-    pub(crate) fn apply_point_light_pass(&mut self, source: &WebRenderTarget, destination: &WebRenderTarget, params: PointLightPassParams) -> Result<(), String> {
+    pub(crate) fn apply_point_light_visibility_mask(
+        &mut self,
+        occluders: &WebRenderTarget,
+        destination: &WebRenderTarget,
+        params: PointLightPassParams,
+    ) -> Result<(), String> {
         if self.renderer.active_target.is_some() {
             return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
         }
-        self.lighting_renderer.point(source, destination, params)
+        self.lighting_renderer.visibility_mask(occluders, destination, params)
+    }
+
+    pub(crate) fn apply_point_light_pass(
+        &mut self,
+        source: &WebRenderTarget,
+        destination: &WebRenderTarget,
+        visibility_mask: Option<&WebRenderTarget>,
+        params: PointLightPassParams,
+    ) -> Result<(), String> {
+        if self.renderer.active_target.is_some() {
+            return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
+        }
+        self.lighting_renderer.point(source, destination, visibility_mask, params)
     }
 
     pub(crate) fn apply_composite_lighting_pass(

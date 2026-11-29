@@ -377,10 +377,20 @@ impl RenderOps for WidgetTestContext {
         Ok(())
     }
 
+    fn apply_point_light_visibility_mask(
+        &mut self,
+        _occluders: &BishopRenderTarget,
+        _destination: &BishopRenderTarget,
+        _params: PointLightPassParams,
+    ) -> Result<(), String> {
+        panic!("lighting passes are not used in widget tests")
+    }
+
     fn apply_point_light_pass(
         &mut self,
         _source: &BishopRenderTarget,
         _destination: &BishopRenderTarget,
+        _visibility_mask: Option<&BishopRenderTarget>,
         _params: PointLightPassParams,
     ) -> Result<(), String> {
         panic!("lighting passes are not used in widget tests")

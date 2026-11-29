@@ -85,6 +85,10 @@
 
 ---@alias Name string
 
+---@class Occluder
+---@field source table
+---@field layer_scope table
+
 ---@alias Parent Entity
 
 ---@class ParticleEmitter
@@ -185,6 +189,7 @@
 ---@field Kinematic "Kinematic"
 ---@field LayerDoor "LayerDoor"
 ---@field Name "Name"
+---@field Occluder "Occluder"
 ---@field Parent "Parent"
 ---@field ParticleEmitter "ParticleEmitter"
 ---@field PhysicsBody "PhysicsBody"
@@ -224,6 +229,7 @@ C.Interactable = "Interactable"
 C.Kinematic = "Kinematic"
 C.LayerDoor = "LayerDoor"
 C.Name = "Name"
+C.Occluder = "Occluder"
 C.Parent = "Parent"
 C.ParticleEmitter = "ParticleEmitter"
 C.PhysicsBody = "PhysicsBody"

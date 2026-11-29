@@ -4,7 +4,7 @@ use bishop::prelude::{BishopContext, Color, Rect, Vec2};
 use crate::assets::SpriteManager;
 use crate::ecs::{
     Cover, CurrentFrame, CurrentRoom, Ecs, Entity, Glow, LayerDoor,
-    PointLight, RoomCamera, Sprite, SubPixel, Transform,
+    PointLight, RoomCamera, Sprite, SubPixel, TilePlacement, Transform,
 };
 use crate::ecs::components::transform::Pivot;
 use crate::rendering::helpers::{
@@ -13,17 +13,25 @@ use crate::rendering::helpers::{
     visual_rect_visible_in_room, RoomVisibilityContext,
 };
 use crate::rendering::lighting::{GlowVisual, RoomLayerLighting};
+use crate::rendering::occlusion::{CollectedOccluder, collect_occluder};
 use crate::rendering::particle_draw::{draw_particle, particle_visual_bounds};
 use crate::rendering::particles::{Particle, ParticleSystem};
 use crate::rendering::renderable::{EntityDrawParams, Renderable};
 use crate::rendering::room_composition::RoomCompositionContext;
+use crate::tiles::TileRegistry;
 use crate::worlds::RoomLayer;
 
 /// Render data collected for a room layer and depth group.
 #[derive(Default)]
-pub(super) struct LayerData<'a> {
+pub(super) struct DepthLayerData<'a> {
     pub(super) items: Vec<LayerDrawItem<'a>>,
     pub(super) lighting: RoomLayerLighting<'a>,
+}
+
+#[derive(Default)]
+pub(super) struct RoomLayerData<'a> {
+    depth_groups: BTreeMap<i32, DepthLayerData<'a>>,
+    occluders: Vec<CollectedOccluder>,
 }
 
 pub(super) enum LayerDrawItem<'a> {
@@ -49,16 +57,23 @@ pub(super) struct GlowSourceDiagnostic {
 /// Depth-grouped render data collected from the visible room neighborhood.
 #[derive(Default)]
 pub(super) struct CollectedRoomLayerMaps<'a> {
-    front: BTreeMap<i32, LayerData<'a>>,
-    back: BTreeMap<i32, LayerData<'a>>,
+    front: RoomLayerData<'a>,
+    back: RoomLayerData<'a>,
     pub(super) glow_source_diagnostics: Vec<GlowSourceDiagnostic>,
 }
 
 impl<'a> CollectedRoomLayerMaps<'a> {
-    pub(super) fn for_layer(&self, room_layer: RoomLayer) -> &BTreeMap<i32, LayerData<'a>> {
+    pub(super) fn for_layer(&self, room_layer: RoomLayer) -> &BTreeMap<i32, DepthLayerData<'a>> {
         match room_layer {
-            RoomLayer::Front => &self.front,
-            RoomLayer::Back => &self.back,
+            RoomLayer::Front => &self.front.depth_groups,
+            RoomLayer::Back => &self.back.depth_groups,
+        }
+    }
+
+    pub(super) fn occluders_for_layer(&self, room_layer: RoomLayer) -> &[CollectedOccluder] {
+        match room_layer {
+            RoomLayer::Front => &self.front.occluders,
+            RoomLayer::Back => &self.back.occluders,
         }
     }
 }
@@ -67,7 +82,7 @@ pub(super) fn draw_layer_items<C: BishopContext, F>(
     ctx: &mut C,
     ecs: &Ecs,
     sprite_manager: &mut SpriteManager,
-    layer_map: &BTreeMap<i32, LayerData<'_>>,
+    layer_map: &BTreeMap<i32, DepthLayerData<'_>>,
     grid_size: f32,
     composition: &RoomCompositionContext,
     include_item: F,
@@ -221,13 +236,14 @@ fn resolve_glow_visual_source(
     })
 }
 
-pub(super) fn collect_interpolated_room_layer_maps<'a>(
+pub(super) fn collect_interpolated_room_layer_maps_with_registry<'a>(
     ecs: &'a Ecs,
     room_ctx: &RoomVisibilityContext<'_>,
     sprite_manager: &SpriteManager,
     alpha: f32,
     prev_positions: Option<&HashMap<Entity, Vec2>>,
     particles: Option<&'a ParticleSystem>,
+    tile_registry: &TileRegistry,
 ) -> CollectedRoomLayerMaps<'a> {
     let world = room_ctx.world;
     let room = room_ctx.room;
@@ -239,6 +255,7 @@ pub(super) fn collect_interpolated_room_layer_maps<'a>(
     let point_light_store = ecs.get_store::<PointLight>();
     let glow_store = ecs.get_store::<Glow>();
     let sub_pixel_store = ecs.get_store::<SubPixel>();
+    let placement_store = ecs.get_store::<TilePlacement>();
 
     for candidate_room_id in spillover_candidate_room_ids(world, room) {
         for &entity in ecs.entities_in_room(candidate_room_id) {
@@ -246,6 +263,40 @@ pub(super) fn collect_interpolated_room_layer_maps<'a>(
 
             if !seen.insert(entity) {
                 continue;
+            }
+
+            if let Some(placement) = placement_store.get(entity)
+                && let Some(current_room) = ecs.get::<CurrentRoom>(entity)
+                && let Some(placement_room) = world.get_room(current_room.room_id)
+            {
+                let tile_position = placement_room.position
+                    + Vec2::new(
+                        placement.grid_x as f32 * room_ctx.grid_size,
+                        placement.grid_y as f32 * room_ctx.grid_size,
+                    );
+                let tile_bounds = Rect::new(
+                    tile_position.x,
+                    tile_position.y,
+                    room_ctx.grid_size,
+                    room_ctx.grid_size,
+                );
+                if visual_rect_visible_in_room(current_room.room_id, tile_bounds, room_ctx)
+                    && let Some(occluder) = collect_occluder(
+                        ecs,
+                        sprite_manager,
+                        entity,
+                        current_room.layer,
+                        tile_position,
+                        Pivot::TopLeft,
+                        room_ctx.grid_size,
+                        tile_registry,
+                    )
+                {
+                    match current_room.layer {
+                        RoomLayer::Front => maps.front.occluders.push(occluder),
+                        RoomLayer::Back => maps.back.occluders.push(occluder),
+                    }
+                }
             }
 
             let Some(transform) = trans_store.get(entity) else {
@@ -271,9 +322,26 @@ pub(super) fn collect_interpolated_room_layer_maps<'a>(
             let room_layer = ecs
                 .get::<CurrentRoom>(entity)
                 .map_or(RoomLayer::Front, |current_room| current_room.layer);
+            if placement_store.get(entity).is_none()
+                && let Some(occluder) = collect_occluder(
+                    ecs,
+                    sprite_manager,
+                    entity,
+                    room_layer,
+                    draw_pos,
+                    transform.pivot,
+                    room_ctx.grid_size,
+                    tile_registry,
+                )
+            {
+                match room_layer {
+                    RoomLayer::Front => maps.front.occluders.push(occluder),
+                    RoomLayer::Back => maps.back.occluders.push(occluder),
+                }
+            }
             let layer_map = match room_layer {
-                RoomLayer::Front => &mut maps.front,
-                RoomLayer::Back => &mut maps.back,
+                RoomLayer::Front => &mut maps.front.depth_groups,
+                RoomLayer::Back => &mut maps.back.depth_groups,
             };
             let entry = layer_map.entry(transform.z).or_default();
             entry.items.push(LayerDrawItem::Entity {
@@ -323,8 +391,8 @@ pub(super) fn collect_interpolated_room_layer_maps<'a>(
             }
 
             let layer_map = match current_room.layer {
-                RoomLayer::Front => &mut maps.front,
-                RoomLayer::Back => &mut maps.back,
+                RoomLayer::Front => &mut maps.front.depth_groups,
+                RoomLayer::Back => &mut maps.back.depth_groups,
             };
             layer_map
                 .entry(transform.z)
@@ -334,12 +402,39 @@ pub(super) fn collect_interpolated_room_layer_maps<'a>(
         }
     }
 
-    for layer in maps.front.values_mut().chain(maps.back.values_mut()) {
+    for layer in maps
+        .front
+        .depth_groups
+        .values_mut()
+        .chain(maps.back.depth_groups.values_mut())
+    {
         layer.items.sort_by_key(LayerDrawItem::sort_key);
         layer.lighting.sort();
     }
+    maps.front.occluders.sort_by_key(|occluder| occluder.entity);
+    maps.back.occluders.sort_by_key(|occluder| occluder.entity);
     maps.glow_source_diagnostics.sort_by_key(|issue| issue.entity);
     maps.glow_source_diagnostics.dedup();
 
     maps
+}
+
+#[cfg(test)]
+pub(super) fn collect_interpolated_room_layer_maps<'a>(
+    ecs: &'a Ecs,
+    room_ctx: &RoomVisibilityContext<'_>,
+    sprite_manager: &SpriteManager,
+    alpha: f32,
+    prev_positions: Option<&HashMap<Entity, Vec2>>,
+    particles: Option<&'a ParticleSystem>,
+) -> CollectedRoomLayerMaps<'a> {
+    collect_interpolated_room_layer_maps_with_registry(
+        ecs,
+        room_ctx,
+        sprite_manager,
+        alpha,
+        prev_positions,
+        particles,
+        &TileRegistry::default(),
+    )
 }

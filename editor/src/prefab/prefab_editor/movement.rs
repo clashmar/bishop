@@ -234,7 +234,7 @@ impl PrefabEditor {
             return true;
         }
 
-        false
+        self.try_begin_active_occluder_drag(ecs, mouse_world)
     }
 
     fn step_active_bounds_drag(
@@ -270,7 +270,17 @@ impl PrefabEditor {
             ctx.is_mouse_button_released(MouseButton::Left),
             config,
         );
-        self.finish_collider_drag(collider_result)
+        if self.finish_collider_drag(collider_result) {
+            return true;
+        }
+
+        self.step_active_occluder_drag(
+            ecs,
+            mouse_world,
+            ctx.is_mouse_button_down(MouseButton::Left),
+            ctx.is_mouse_button_released(MouseButton::Left),
+            config,
+        )
     }
 
     fn finish_interactable_drag(&self, result: InteractableDragStep) -> bool {
@@ -352,7 +362,7 @@ impl PrefabEditor {
             }
         }
 
-        false
+        self.try_begin_occluder_drag_on_clicked_entity(ecs, entity, mouse_world)
     }
 
     pub(crate) fn try_nudge_active_bounds(
@@ -394,7 +404,7 @@ impl PrefabEditor {
             ));
         }
 
-        None
+        self.try_nudge_active_occluder_bounds(ecs, entity, delta)
     }
 
     fn movable_selected_entities(&self) -> Vec<Entity> {

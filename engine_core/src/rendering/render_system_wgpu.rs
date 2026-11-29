@@ -30,6 +30,10 @@ pub struct RenderSystem {
     scene_rt: Option<BishopRenderTarget>,
     /// Raw albedo, ping-pong illumination, and final lit targets per contribution.
     contribution_targets: HashMap<RoomLightingContribution, ContributionTargets>,
+    /// Reusable per-light occluder coverage texture.
+    visibility_mask: Option<BishopRenderTarget>,
+    visibility_mask_dimensions: Option<(u32, u32)>,
+    visibility_mask_error: Option<String>,
     /// Final output chosen for presentation.
     output_rt: Option<BishopRenderTarget>,
     /// Source failures already logged, retained to avoid one warning per frame.
@@ -38,6 +42,8 @@ pub struct RenderSystem {
     reported_emission_mask_failures: HashSet<RoomLightingContribution>,
     /// Glow entities whose emission pass failure was logged.
     reported_emission_pass_failures: HashSet<Entity>,
+    /// Light/contribution pairs whose shadow pass failure was reported.
+    reported_visibility_mask_failures: HashSet<(RoomLightingContribution, Entity)>,
 }
 
 impl RenderSystem {
@@ -48,10 +54,14 @@ impl RenderSystem {
             render_time_ms: 0.0,
             scene_rt: None,
             contribution_targets: HashMap::new(),
+            visibility_mask: None,
+            visibility_mask_dimensions: None,
+            visibility_mask_error: None,
             output_rt: None,
             reported_glow_source_issues: HashSet::new(),
             reported_emission_mask_failures: HashSet::new(),
             reported_emission_pass_failures: HashSet::new(),
+            reported_visibility_mask_failures: HashSet::new(),
         }
     }
 
@@ -93,6 +103,24 @@ impl RenderSystem {
         self.contribution_targets.retain(|contribution, _| {
             plan.iter().any(|entry| entry.contribution == *contribution)
         });
+
+        let needs_visibility_mask = plan.iter().any(|entry| {
+            entry
+                .occlusion_sets
+                .iter()
+                .any(|set| !set.occluders.is_empty())
+        });
+        if needs_visibility_mask && self.visibility_mask_dimensions != Some((width, height)) {
+            self.visibility_mask_dimensions = Some((width, height));
+            let mask = ctx.create_drawable_render_target(width, height);
+            if let Some(error) = ctx.render_target_error(&mask) {
+                self.visibility_mask = None;
+                self.visibility_mask_error = Some(error);
+            } else {
+                self.visibility_mask = Some(mask);
+                self.visibility_mask_error = None;
+            }
+        }
 
         for entry in plan {
             let needs_create = self.contribution_targets.get(&entry.contribution).is_none_or(
@@ -185,37 +213,87 @@ impl RenderSystem {
     }
 
     /// Lights one isolated contribution while retaining raw albedo for the final composite.
-    pub(crate) fn light_contribution<C: BishopContext>(
+    pub(crate) fn ambient_contribution<C: BishopContext>(
         &self,
         ctx: &mut C,
         contribution: RoomLightingContribution,
         ambient: AmbientPassParams,
-        point_lights: &[PointLightPassParams],
     ) -> Result<LayerLightingBuffer, String> {
         let Some(targets) = self.contribution_targets.get(&contribution) else {
             return Err(format!("missing lighting targets for {contribution:?}"));
         };
         ctx.apply_ambient_pass(&targets.raw, &targets.illumination_a, ambient)?;
-        let mut source = LayerLightingBuffer::A;
+        Ok(LayerLightingBuffer::A)
+    }
 
-        for light in point_lights {
-            if light.radius <= 0.0 || light.intensity <= 0.0 {
-                continue;
+    pub(crate) fn apply_point_light<C: BishopContext>(
+        &self,
+        ctx: &mut C,
+        contribution: RoomLightingContribution,
+        source: LayerLightingBuffer,
+        visibility_mask: Option<&BishopRenderTarget>,
+        params: PointLightPassParams,
+    ) -> Result<LayerLightingBuffer, String> {
+        let Some(targets) = self.contribution_targets.get(&contribution) else {
+            return Err(format!("missing lighting targets for {contribution:?}"));
+        };
+        let destination = alternate_lighting_buffer(source);
+        let (source_target, destination_target) = match (source, destination) {
+            (LayerLightingBuffer::A, LayerLightingBuffer::B) => {
+                (&targets.illumination_a, &targets.illumination_b)
             }
-            let destination = alternate_lighting_buffer(source);
-            let (source_target, destination_target) = match (source, destination) {
-                (LayerLightingBuffer::A, LayerLightingBuffer::B) => {
-                    (&targets.illumination_a, &targets.illumination_b)
-                }
-                (LayerLightingBuffer::B, LayerLightingBuffer::A) => {
-                    (&targets.illumination_b, &targets.illumination_a)
-                }
-                _ => unreachable!("lighting ping-pong buffers must differ"),
-            };
-            ctx.apply_point_light_pass(source_target, destination_target, *light)?;
-            source = destination;
+            (LayerLightingBuffer::B, LayerLightingBuffer::A) => {
+                (&targets.illumination_b, &targets.illumination_a)
+            }
+            _ => unreachable!("lighting ping-pong buffers must differ"),
+        };
+        ctx.apply_point_light_pass(source_target, destination_target, visibility_mask, params)?;
+        Ok(destination)
+    }
+
+    pub(crate) fn draw_visibility_mask<C, F>(
+        &self,
+        ctx: &mut C,
+        contribution: RoomLightingContribution,
+        params: PointLightPassParams,
+        draw_occluders: F,
+    ) -> Result<&BishopRenderTarget, String>
+    where
+        C: BishopContext,
+        F: FnOnce(&mut C) -> Result<(), String>,
+    {
+        let Some(mask) = self.visibility_mask.as_ref() else {
+            return Err(self
+                .visibility_mask_error
+                .clone()
+                .unwrap_or_else(|| "visibility mask target is unavailable".to_owned()));
+        };
+        let Some(targets) = self.contribution_targets.get(&contribution) else {
+            return Err(format!("missing lighting targets for {contribution:?}"));
+        };
+        ctx.begin_render_to_target(mask);
+        ctx.clear_background(Color::TRANSPARENT);
+        let draw_result = draw_occluders(ctx);
+        ctx.end_render_to_target();
+        draw_result?;
+        ctx.apply_point_light_visibility_mask(mask, &targets.composite, params)?;
+        Ok(&targets.composite)
+    }
+
+    pub(crate) fn report_visibility_mask_failure(
+        &mut self,
+        contribution: RoomLightingContribution,
+        light: Entity,
+        detail: &str,
+    ) {
+        if self
+            .reported_visibility_mask_failures
+            .insert((contribution, light))
+        {
+            crate::omni_warn!(
+                "point_light_visibility_mask_failed light={light:?} contribution={contribution:?}: {detail}; affected light skipped",
+            );
         }
-        Ok(source)
     }
 
     pub(crate) fn draw_emission_source_mask<C, F>(
@@ -424,6 +502,9 @@ impl RenderSystem {
         self.rt_height = height.max(1) as f32;
         self.scene_rt = None;
         self.contribution_targets.clear();
+        self.visibility_mask = None;
+        self.visibility_mask_dimensions = None;
+        self.visibility_mask_error = None;
         self.output_rt = None;
     }
 

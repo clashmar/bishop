@@ -4,6 +4,8 @@ pub(crate) mod lighting;
 pub mod render_room;
 mod room_layer_rendering;
 mod room_layer_draw;
+mod occlusion;
+pub(crate) mod point_light_rendering;
 pub mod particles;
 mod particle_draw;
 pub mod room_composition;
@@ -16,6 +18,9 @@ pub(crate) mod test_support;
 #[cfg(test)]
 #[path = "tests/particles_tests.rs"]
 mod particles_tests;
+#[cfg(test)]
+#[path = "tests/occlusion_tests.rs"]
+mod occlusion_tests;
 
 pub use collider_draw::*;
 pub use helpers::*;

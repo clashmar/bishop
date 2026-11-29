@@ -159,6 +159,51 @@ pub fn spillover_candidate_room_ids(world: &World, room: &Room) -> Vec<RoomId> {
     ids
 }
 
+pub(crate) fn world_rect_to_screen(
+    camera: &Camera2D,
+    rect: Rect,
+    target_width: f32,
+    target_height: f32,
+) -> Option<Rect> {
+    if ![rect.x, rect.y, rect.w, rect.h, target_width, target_height]
+        .into_iter()
+        .all(f32::is_finite)
+        || rect.w <= 0.0
+        || rect.h <= 0.0
+        || target_width <= 0.0
+        || target_height <= 0.0
+    {
+        return None;
+    }
+
+    let corners = [
+        Vec2::new(rect.x, rect.y),
+        Vec2::new(rect.x + rect.w, rect.y),
+        Vec2::new(rect.x, rect.y + rect.h),
+        Vec2::new(rect.x + rect.w, rect.y + rect.h),
+    ]
+    .map(|point| camera.world_to_screen(point, target_width, target_height));
+    if corners.iter().any(|point| !point.is_finite()) {
+        return None;
+    }
+
+    let left = corners.iter().map(|point| point.x).fold(f32::INFINITY, f32::min);
+    let top = corners.iter().map(|point| point.y).fold(f32::INFINITY, f32::min);
+    let right = corners
+        .iter()
+        .map(|point| point.x)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let bottom = corners
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let screen_bounds = Rect::new(left, top, right - left, bottom - top);
+    [screen_bounds.x, screen_bounds.y, screen_bounds.w, screen_bounds.h]
+        .into_iter()
+        .all(f32::is_finite)
+        .then_some(screen_bounds)
+}
+
 /// Shared room visibility inputs for spillover checks.
 pub struct RoomVisibilityContext<'a> {
     pub world: &'a World,

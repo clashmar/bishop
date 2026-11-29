@@ -2,10 +2,15 @@ use super::alt_copy::enter_alt_copy_mode;
 use super::drag_motion::begin_entity_drag;
 use crate::gui::inspector::collider_module::edit::is_collider_edit_active_for;
 use crate::gui::inspector::interactable_module::edit::is_interactable_edit_active_for;
+use crate::gui::inspector::occluder_module::edit::is_occluder_edit_active_for;
 use crate::room::collider_drag::{try_intercept_collider_handle, try_start_collider_handle_on_click};
 use crate::room::interactable_drag::{
     try_intercept_interactable_handle,
     try_start_interactable_handle_on_click,
+};
+use crate::room::occluder_drag::{
+    try_intercept_occluder_handle,
+    try_start_occluder_handle_on_click,
 };
 use crate::room::room_editor::RoomEditor;
 use crate::room::selection::{
@@ -97,6 +102,22 @@ pub(crate) fn try_begin_pointer_interaction(
         return true;
     }
 
+    if let Some((occluder_entity, action, occluder)) = try_intercept_occluder_handle(
+        editor.single_selected_entity(),
+        ecs,
+        mouse_world,
+        grid_size,
+    ) {
+        editor.drag_state.occluder_drag.begin(
+            occluder_entity,
+            occluder_entity,
+            action,
+            occluder,
+            mouse_world,
+        );
+        return true;
+    }
+
     let active_layer = editor.active_layer_state.active_layer;
     let camera_store = ecs.get_store::<RoomCamera>();
     let mut candidates = Vec::new();
@@ -169,6 +190,25 @@ pub(crate) fn try_begin_pointer_interaction(
                     entity,
                     action,
                     collider,
+                    mouse_world,
+                );
+                return true;
+            }
+        } else if editor
+            .single_selected_entity()
+            .is_some_and(is_occluder_edit_active_for)
+        {
+            if let Some((occluder_entity, action, occluder)) = try_start_occluder_handle_on_click(
+                entity,
+                ecs,
+                mouse_world,
+                grid_size,
+            ) {
+                editor.drag_state.occluder_drag.begin(
+                    occluder_entity,
+                    entity,
+                    action,
+                    occluder,
                     mouse_world,
                 );
                 return true;

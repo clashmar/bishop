@@ -4,10 +4,11 @@ use ecs_component::ecs_component;
 use serde::{Deserialize, Serialize};
 use serde_with::serde_as;
 use std::collections::BTreeMap;
-use strum_macros::EnumIter;
+pub use super::shape::Shape2D as ColliderShape;
+use super::shape::DEFAULT_SHAPE_DIMENSION;
 
 /// Default width and height for colliders without a sprite or animation reference.
-pub const DEFAULT_COLLIDER_DIMENSION: f32 = 16.0;
+pub const DEFAULT_COLLIDER_DIMENSION: f32 = DEFAULT_SHAPE_DIMENSION;
 
 #[ecs_component]
 #[serde_as]
@@ -183,123 +184,6 @@ impl Collider {
                 mutate(data);
             }
         }
-    }
-}
-
-/// Shape of a collider for physics and overlap detection.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, EnumIter)]
-pub enum ColliderShape {
-    /// Axis-aligned bounding box.
-    Aabb {
-        width: f32,
-        height: f32,
-    },
-    /// Circle centered on the collider position.
-    Circle {
-        radius: f32,
-    },
-    /// Vertical capsule: two half-circles connected by a rectangle.
-    Capsule {
-        radius: f32,
-        height: f32,
-    },
-    /// Single point (zero-area collider).
-    Point,
-}
-
-impl ColliderShape {
-    /// Returns the editor label for this shape.
-    pub fn ui_label(&self) -> &'static str {
-        match self {
-            Self::Aabb { .. } => "AABB",
-            Self::Circle { .. } => "Circle",
-            Self::Capsule { .. } => "Capsule",
-            Self::Point => "Point",
-        }
-    }
-
-    /// Returns this shape converted to the selected variant.
-    pub fn convert_to(self, selected: Self) -> Self {
-        match selected {
-            Self::Aabb { .. } => match self {
-                Self::Aabb { .. } => self,
-                Self::Circle { radius } => Self::Aabb {
-                    width: radius * 2.0,
-                    height: radius * 2.0,
-                },
-                Self::Capsule { radius, height } => Self::Aabb {
-                    width: radius * 2.0,
-                    height: height + radius * 2.0,
-                },
-                Self::Point => Self::default(),
-            },
-            Self::Circle { .. } => match self {
-                Self::Aabb { width, height } => Self::Circle {
-                    radius: width.min(height) / 2.0,
-                },
-                Self::Circle { .. } => self,
-                Self::Capsule { radius, .. } => Self::Circle { radius },
-                Self::Point => Self::Circle { radius: DEFAULT_COLLIDER_DIMENSION / 2.0 },
-            },
-            Self::Capsule { .. } => match self {
-                Self::Aabb { width, height } => {
-                    let radius = width.min(height) / 2.0;
-                    Self::Capsule {
-                        radius,
-                        height: height - radius * 2.0,
-                    }
-                }
-                Self::Circle { radius } => Self::Capsule {
-                    radius,
-                    height: radius * 2.0,
-                },
-                Self::Capsule { .. } => self,
-                Self::Point => Self::Capsule {
-                    radius: DEFAULT_COLLIDER_DIMENSION / 4.0,
-                    height: DEFAULT_COLLIDER_DIMENSION,
-                },
-            },
-            Self::Point => Self::Point,
-        }
-    }
-
-    /// Returns true if this shape has zero dimensions.
-    pub fn is_default_size(&self) -> bool {
-        match self {
-            Self::Aabb { width, height } => *width == 0.0 && *height == 0.0,
-            Self::Circle { radius } => *radius == 0.0,
-            Self::Capsule { radius, height } => *radius == 0.0 && *height == 0.0,
-            Self::Point => false,
-        }
-    }
-
-    /// Returns the bounding-box size of this shape.
-    pub fn size(&self) -> (f32, f32) {
-        match self {
-            Self::Aabb { width, height } => (*width, *height),
-            Self::Circle { radius } => {
-                let diameter = radius * 2.0;
-                (diameter, diameter)
-            }
-            Self::Capsule { radius, height } => (radius * 2.0, height + radius * 2.0),
-            Self::Point => (0.0, 0.0),
-        }
-    }
-
-}
-
-impl Default for ColliderShape {
-    fn default() -> Self {
-        Self::Aabb {
-            width: DEFAULT_COLLIDER_DIMENSION,
-            height: DEFAULT_COLLIDER_DIMENSION,
-        }
-    }
-}
-
-impl std::fmt::Display for ColliderShape {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.ui_label())
     }
 }
 

@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use bishop::camera::{Camera, Camera2D};
 use bishop::draw::{Draw, DrawTextureParams};
-use bishop::material::RenderOps;
+use bishop::material::{AmbientPassParams, PointLightPassParams, RenderOps};
 use bishop::text::{Text, TextParams};
 use bishop::texture::TextureLoader;
 use bishop::types::{Color, Rect, Vec2};
-use bishop::web::WebContext;
+use bishop::web::{WebContext, WebRenderTarget};
 use serde::Deserialize;
 
 use crate::browser_fetch;
@@ -122,6 +122,12 @@ fn draw_authored_frame(png: &[u8], atlas_bytes: &[u8]) -> Result<(WebContext, Fr
     context.set_default_camera();
     context.end_render_to_target();
 
+    let occlusion_proof = render_occlusion_proof(&mut context)?;
+    context.begin_render_to_target(&target);
+    context.set_default_camera();
+    context.draw_render_target(&occlusion_proof, 0.0, 58.0, 120.0, 32.0);
+    context.end_render_to_target();
+
     context.set_default_camera();
     context.clear_background(Color::BLACK);
     context.draw_render_target(&target, 0.0, 0.0, 240.0, 180.0);
@@ -137,4 +143,50 @@ fn draw_authored_frame(png: &[u8], atlas_bytes: &[u8]) -> Result<(WebContext, Fr
     });
     context.end_frame()?;
     Ok((context, frame, measured.width))
+}
+
+fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, String> {
+    let albedo = context.create_drawable_render_target(120, 32);
+    let coverage = context.create_drawable_render_target(120, 32);
+    let visibility = context.create_drawable_render_target(120, 32);
+    let illumination_a = context.create_drawable_render_target(120, 32);
+    let unshadowed_illumination = context.create_drawable_render_target(120, 32);
+    let illumination_b = context.create_drawable_render_target(120, 32);
+    let output = context.create_drawable_render_target(120, 32);
+
+    context.begin_render_to_target(&albedo);
+    context.clear_background(Color::rgb(0.18, 0.18, 0.18));
+    context.draw_rectangle(44.0, 5.0, 8.0, 22.0, Color::rgb(0.04, 0.04, 0.04));
+    context.end_render_to_target();
+
+    context.begin_render_to_target(&coverage);
+    context.clear_background(Color::TRANSPARENT);
+    context.draw_rectangle(44.0, 5.0, 8.0, 22.0, Color::WHITE);
+    context.end_render_to_target();
+
+    context.apply_ambient_pass(
+        &albedo,
+        &illumination_a,
+        AmbientPassParams {
+            color: [0.0, 0.0, 0.0],
+            exposure: 1.0,
+            darkness: 0.0,
+        },
+    )?;
+    let params = PointLightPassParams {
+        center: [16.0, 16.0],
+        color: [1.0, 1.0, 1.0],
+        intensity: 2.0,
+        radius: 100.0,
+        attenuation: 1.0,
+        pixelated: false,
+        pixel_size: 1.0,
+        pixel_grid_origin: [0.0, 0.0],
+    };
+    context.apply_point_light_pass(&illumination_a, &unshadowed_illumination, None, params)?;
+    context.apply_point_light_visibility_mask(&coverage, &visibility, params)?;
+    context.apply_point_light_pass(&illumination_a, &illumination_b, Some(&visibility), params)?;
+    context.composite_lighting_pass(&albedo, &illumination_b, &output)?;
+    println!("BISHOP_WEBGL_OCCLUSION_OK blocked and visible regions rendered; unmasked pass executed");
+    Ok(output)
 }

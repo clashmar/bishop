@@ -17,6 +17,12 @@ var t_scene: texture_2d<f32>;
 @group(2) @binding(1)
 var s_scene: sampler;
 
+@group(2) @binding(2)
+var t_occluders: texture_2d<f32>;
+
+@group(2) @binding(3)
+var s_occluders: sampler;
+
 fn decode_radiance(encoded: vec3<f32>) -> vec3<f32> {
     let bounded = min(encoded, vec3<f32>(0.999));
     return bounded / max(vec3<f32>(1.0) - bounded, vec3<f32>(0.001));
@@ -43,7 +49,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let radius = params.center_radius_intensity.z;
     let normalized = clamp(1.0 - distance_to_light / max(radius, 0.0001), 0.0, 1.0);
     let falloff = pow(normalized, max(params.settings.x, 0.0));
-    let direct_radiance = params.color.rgb * max(params.center_radius_intensity.w, 0.0) * falloff;
+    var visibility = 1.0;
+    if params.settings.w > 0.5 {
+        visibility = textureSampleLevel(t_occluders, s_occluders, in.uv, 0.0).a;
+    }
+    let direct_radiance = params.color.rgb
+        * max(params.center_radius_intensity.w, 0.0)
+        * falloff
+        * visibility;
     let combined = decode_radiance(accumulated.rgb) + direct_radiance;
     return vec4<f32>(encode_radiance(combined), accumulated.a);
 }

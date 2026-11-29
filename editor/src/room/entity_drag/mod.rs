@@ -17,6 +17,7 @@ use crate::commands::room::*;
 use crate::editor_global::*;
 use crate::gui::inspector::collider_module::edit::{is_collider_edit_active_for, ColliderEditConfig};
 use crate::gui::inspector::interactable_module::edit::is_interactable_edit_active_for;
+use crate::gui::inspector::occluder_module::edit::is_occluder_edit_active_for;
 use crate::room::collider_drag::{
     apply_collider_edit_nudge,
     collider_update_command,
@@ -26,6 +27,11 @@ use crate::room::interactable_drag::{
     apply_interactable_edit_nudge,
     interactable_update_command,
     step_active_interactable_drag,
+};
+use crate::room::occluder_drag::{
+    apply_occluder_edit_nudge,
+    occluder_update_command,
+    step_active_occluder_drag,
 };
 use crate::room::room_editor::*;
 use crate::room::selection::*;
@@ -186,10 +192,30 @@ impl RoomEditor {
             return true;
         }
 
+        let result = step_active_occluder_drag(
+            &mut self.drag_state.occluder_drag,
+            ecs,
+            coord::mouse_world_pos(ctx, camera),
+            ctx.is_mouse_button_down(MouseButton::Left),
+            ctx.is_mouse_button_released(MouseButton::Left),
+            config,
+        );
+        if result.consumed {
+            if let Some((entity, old_occluder, new_occluder)) = result.commit {
+                push_command(occluder_update_command(
+                    entity,
+                    old_occluder,
+                    new_occluder,
+                    EditorMode::Room(room_id),
+                ));
+            }
+            return true;
+        }
+
         false
     }
 
-    /// Nudges the selected collider offset in edit mode, otherwise moves selected entities.
+    /// Nudges the selected bounds in edit mode, otherwise moves selected entities.
     pub(crate) fn handle_keyboard_move(
         &mut self,
         ctx: &WgpuContext,
@@ -225,6 +251,19 @@ impl RoomEditor {
 
         if selected.is_some_and(|e| is_collider_edit_active_for(resolve_visual_entity(ecs, e))) {
             if let Some(cmd) = apply_collider_edit_nudge(
+                selected,
+                ecs,
+                room_id,
+                self.active_layer_state.active_layer,
+                step,
+            ) {
+                push_command(cmd);
+                return;
+            }
+        }
+
+        if selected.is_some_and(is_occluder_edit_active_for) {
+            if let Some(cmd) = apply_occluder_edit_nudge(
                 selected,
                 ecs,
                 room_id,

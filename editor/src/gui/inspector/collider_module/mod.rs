@@ -6,7 +6,7 @@ use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::ecs::inspector::module::CollapsibleComponentModule;
 use engine_core::ecs::{
     Collider, ColliderData, ColliderEditTarget, ColliderShape, CurrentFrame, Ecs, Entity,
-    InspectorModule, Sprite,
+    InspectorModule, ShapeDimension, Sprite,
 };
 use engine_core::game::GameCtxMut;
 use engine_core::physics::collider_system;
@@ -18,6 +18,7 @@ use widgets::{Button, Dropdown, NumberInput, Rect, Widget, WidgetId};
 
 use crate::editor_assets::assets::{move_icon, refresh_icon};
 use crate::gui::inspector::interactable_module::edit::clear_interactable_edit;
+use crate::gui::inspector::shape_fields::edit_shape_dimensions;
 
 pub mod edit;
 pub(super) mod sync;
@@ -185,43 +186,47 @@ impl InspectorModule for ColliderModule {
 
         y += ROW_H + layout_constants::WIDGET_SPACING;
 
-        match &mut target_data.shape {
-            ColliderShape::Aabb { width, height } => {
-                draw_pair_labels(ctx, "Width:", "Height:", y, rect);
-                let (width_rect, height_rect) = pair_input_rects(y, rect);
-                let (new_w, _) = NumberInput::new(self.width_id, width_rect, *width)
-                    .blocked(blocked)
-                    .show(ctx);
-                let (new_h, _) = NumberInput::new(self.height_id, height_rect, *height)
-                    .blocked(blocked)
-                    .show(ctx);
-                *width = new_w;
-                *height = new_h;
+        match target_data.shape.dimension_fields() {
+            [Some(first), Some(second)] => {
+                draw_pair_labels(ctx, first.label, second.label, y, rect);
+                let input_rects = pair_input_rects(y, rect);
+                edit_shape_dimensions(&mut target_data.shape, |index, field| {
+                    let input_rect = if index == 0 {
+                        input_rects.0
+                    } else {
+                        input_rects.1
+                    };
+                    let id = match field.dimension {
+                        ShapeDimension::Width => self.width_id,
+                        ShapeDimension::Height => self.height_id,
+                        ShapeDimension::Radius => self.radius_id,
+                        ShapeDimension::CapsuleHeight => self.capsule_height_id,
+                    };
+                    NumberInput::new(id, input_rect, field.value)
+                        .blocked(blocked)
+                        .show(ctx)
+                        .0
+                });
                 y += ROW_H + layout_constants::WIDGET_SPACING;
             }
-            ColliderShape::Circle { radius } => {
-                draw_single_label(ctx, "Radius:", y, rect);
-                let input_rect = single_input_rect(ctx, "Radius:", y, rect);
-                let (new_r, _) = NumberInput::new(self.radius_id, input_rect, *radius)
-                    .blocked(blocked)
-                    .show(ctx);
-                *radius = new_r;
+            [Some(field), None] => {
+                draw_single_label(ctx, field.label, y, rect);
+                let input_rect = single_input_rect(ctx, field.label, y, rect);
+                edit_shape_dimensions(&mut target_data.shape, |_, field| {
+                    let id = match field.dimension {
+                        ShapeDimension::Width => self.width_id,
+                        ShapeDimension::Height => self.height_id,
+                        ShapeDimension::Radius => self.radius_id,
+                        ShapeDimension::CapsuleHeight => self.capsule_height_id,
+                    };
+                    NumberInput::new(id, input_rect, field.value)
+                        .blocked(blocked)
+                        .show(ctx)
+                        .0
+                });
                 y += ROW_H + layout_constants::WIDGET_SPACING;
             }
-            ColliderShape::Capsule { radius, height } => {
-                draw_pair_labels(ctx, "Radius:", "Height:", y, rect);
-                let (radius_rect, height_rect) = pair_input_rects(y, rect);
-                let (new_r, _) = NumberInput::new(self.radius_id, radius_rect, *radius)
-                    .blocked(blocked)
-                    .show(ctx);
-                let (new_h, _) = NumberInput::new(self.capsule_height_id, height_rect, *height)
-                    .blocked(blocked)
-                    .show(ctx);
-                *radius = new_r;
-                *height = new_h;
-                y += ROW_H + layout_constants::WIDGET_SPACING;
-            }
-            ColliderShape::Point => {}
+            [None, None] | [None, Some(_)] => {}
         }
 
         let axis_layout = axis_row_layout(ctx, "Offset X:", "Y:", y, rect);

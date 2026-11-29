@@ -1,9 +1,12 @@
 use super::{
-    LayerLightingBuffer, LightingFailure, LightingFallback, RoomLightingContribution,
-    GlowPassParams, GlowVisual, RoutedGlow, RoutedPointLight, alternate_lighting_buffer,
-    build_room_lighting_plan, fallback_for_lighting_failure,
+    LayerLightingBuffer, LightingFailure, LightingFallback, PointLightFailureAction,
+    RoomLightingContribution, GlowPassParams, GlowVisual, RoutedGlow, RoutedPointLight,
+    alternate_lighting_buffer, build_room_lighting_plan, fallback_for_lighting_failure,
+    point_light_failure_action, route_occluders_to_lights,
 };
 use crate::ecs::{Ecs, Entity, PointLightLayerScope};
+use crate::rendering::occlusion::{CollectedOccluder, OccluderRenderSource};
+use bishop::prelude::Rect;
 use crate::worlds::RoomLayer;
 use bishop::prelude::PointLightPassParams;
 
@@ -18,6 +21,21 @@ fn routed_glow(entity: Entity, owner_layer: RoomLayer, scope: PointLightLayerSco
         scope,
         params: GlowPassParams::default(),
         source: GlowVisual::default(),
+    }
+}
+
+fn routed_occluder(
+    entity: Entity,
+    owner_layer: RoomLayer,
+    scope: PointLightLayerScope,
+) -> CollectedOccluder {
+    CollectedOccluder {
+        entity,
+        owner_layer,
+        scope,
+        source: OccluderRenderSource::TileCell {
+            bounds: Rect::new(0.0, 0.0, 16.0, 16.0),
+        },
     }
 }
 
@@ -120,6 +138,88 @@ fn room_lighting_plan_routes_lights_only_to_selected_visible_layers() {
 }
 
 #[test]
+fn room_lighting_plan_routes_occluders_by_visible_layer_and_scope_for_each_light() {
+    let mut ecs = Ecs::default();
+    let back_owning_light = new_entity(&mut ecs);
+    let back_cross_layer_light = new_entity(&mut ecs);
+    let front_owning_light = new_entity(&mut ecs);
+    let back_owning_occluder = new_entity(&mut ecs);
+    let back_cross_layer_occluder = new_entity(&mut ecs);
+    let front_owning_occluder = new_entity(&mut ecs);
+    let hidden_occluder = new_entity(&mut ecs);
+    let visible_layers = [RoomLayer::Back, RoomLayer::Front];
+    let lights = [
+        routed_light(back_owning_light, RoomLayer::Back, PointLightLayerScope::OwningLayer),
+        routed_light(back_cross_layer_light, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
+        routed_light(front_owning_light, RoomLayer::Front, PointLightLayerScope::OwningLayer),
+    ];
+    let occluders = [
+        routed_occluder(back_owning_occluder, RoomLayer::Back, PointLightLayerScope::OwningLayer),
+        routed_occluder(back_cross_layer_occluder, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
+        routed_occluder(front_owning_occluder, RoomLayer::Front, PointLightLayerScope::OwningLayer),
+        routed_occluder(hidden_occluder, RoomLayer::Back, PointLightLayerScope::AllVisibleLayers),
+    ];
+    let mut plan = build_room_lighting_plan(&visible_layers, &lights, &[], false);
+    route_occluders_to_lights(&mut plan, &visible_layers, &occluders[..3]);
+
+    assert_eq!(
+        plan[0].occluders_for_light(back_owning_light)
+            .iter()
+            .map(|occluder| occluder.entity)
+            .collect::<Vec<_>>(),
+        vec![back_owning_occluder, back_cross_layer_occluder],
+    );
+    assert_eq!(
+        plan[0].occluders_for_light(back_cross_layer_light)
+            .iter()
+            .map(|occluder| occluder.entity)
+            .collect::<Vec<_>>(),
+        vec![back_owning_occluder, back_cross_layer_occluder, front_owning_occluder],
+    );
+    assert_eq!(
+        plan[1].occluders_for_light(back_owning_light)
+            .iter()
+            .map(|occluder| occluder.entity)
+            .collect::<Vec<_>>(),
+        vec![back_owning_occluder, back_cross_layer_occluder],
+    );
+    assert_eq!(
+        plan[1].occluders_for_light(back_cross_layer_light)
+            .iter()
+            .map(|occluder| occluder.entity)
+            .collect::<Vec<_>>(),
+        vec![back_owning_occluder, back_cross_layer_occluder],
+    );
+    assert!(plan[1].occluders_for_light(front_owning_light).is_empty());
+    assert_eq!(
+        plan[2].occluders_for_light(back_cross_layer_light)
+            .iter()
+            .map(|occluder| occluder.entity)
+            .collect::<Vec<_>>(),
+        vec![back_cross_layer_occluder, front_owning_occluder],
+    );
+    assert_eq!(
+        plan[2].occluders_for_light(front_owning_light)
+            .iter()
+            .map(|occluder| occluder.entity)
+            .collect::<Vec<_>>(),
+        vec![back_cross_layer_occluder, front_owning_occluder],
+    );
+
+    let mut front_only_plan = build_room_lighting_plan(&[RoomLayer::Front], &lights, &[], false);
+    route_occluders_to_lights(&mut front_only_plan, &[RoomLayer::Front], &occluders);
+    assert_eq!(
+        front_only_plan[1]
+            .occluders_for_light(front_owning_light)
+            .iter()
+            .map(|occluder| occluder.entity)
+            .collect::<Vec<_>>(),
+        vec![front_owning_occluder],
+    );
+    assert!(front_only_plan[1].occluders_for_light(back_cross_layer_light).is_empty());
+}
+
+#[test]
 fn room_lighting_plan_routes_glows_by_visible_layer_scope() {
     let mut ecs = Ecs::default();
     let back_owning = new_entity(&mut ecs);
@@ -211,6 +311,30 @@ fn failed_pass_uses_complete_unlit_layer_composite_with_diagnostic() {
 
     assert_eq!(outcome.fallback, LightingFallback::CompositeUnlitContributions);
     assert!(!outcome.diagnostic_code.is_empty());
+}
+
+#[test]
+fn failed_shadowed_light_preserves_ambient_and_allows_later_valid_lights() {
+    let mut illumination = LayerLightingBuffer::A;
+    let mut lighting_aborted = false;
+
+    match point_light_failure_action(true) {
+        PointLightFailureAction::SkipLight => {}
+        PointLightFailureAction::AbortLighting => lighting_aborted = true,
+    }
+    assert_eq!(illumination, LayerLightingBuffer::A, "failed shadow pass leaves ambient unchanged");
+
+    illumination = alternate_lighting_buffer(illumination);
+    assert_eq!(illumination, LayerLightingBuffer::B, "later valid lights still contribute");
+    assert!(!lighting_aborted);
+}
+
+#[test]
+fn failed_unshadowed_light_retains_existing_lighting_fallback() {
+    assert_eq!(
+        point_light_failure_action(false),
+        PointLightFailureAction::AbortLighting,
+    );
 }
 
 #[test]

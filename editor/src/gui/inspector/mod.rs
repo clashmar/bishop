@@ -1,6 +1,8 @@
 mod action_strip;
+pub(crate) mod edit_mode;
 mod aseprite_slice_import;
 mod scrollable_pane;
+mod shape_fields;
 pub mod animation_module;
 pub mod audio_source_module;
 pub mod collider_module;
@@ -9,6 +11,7 @@ pub mod glow_module;
 pub mod interactable_module;
 pub mod kinematic_module;
 pub mod layer_door_module;
+pub mod occluder_module;
 pub mod shell;
 pub mod player_module;
 pub mod particle_emitter_module;

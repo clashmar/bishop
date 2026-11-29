@@ -3,6 +3,20 @@ use crate::rendering::test_support::make_spillover_entity;
 use crate::worlds::test_utils::make_room;
 use crate::worlds::{Exit, RoomLayer, WorldId};
 
+#[test]
+fn world_rect_to_screen_returns_camera_transformed_bounds() {
+    let camera = Camera2D::default();
+
+    assert_eq!(
+        world_rect_to_screen(&camera, Rect::new(-1.0, -1.0, 2.0, 2.0), 100.0, 100.0),
+        Some(Rect::new(0.0, 0.0, 100.0, 100.0)),
+    );
+    assert_eq!(
+        world_rect_to_screen(&camera, Rect::new(0.0, 0.0, 0.0, 1.0), 100.0, 100.0),
+        None,
+    );
+}
+
 // --- smooth_dt tests ---
 
 #[test]
