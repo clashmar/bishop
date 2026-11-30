@@ -6,7 +6,7 @@ use crate::input::{Input, KeyCode, MouseButton};
 use crate::platform::PlatformControl;
 use crate::time::Time;
 use crate::types::Rect;
-use crate::window::{CursorIcon, Window};
+use crate::window::{CursorIcon, DisplayMode, Window, WindowMode};
 
 impl Input for WebContext {
     fn is_key_down(&self, key: KeyCode) -> bool {
@@ -124,6 +124,27 @@ impl Window for WebContext {
                 false
             }
         }
+    }
+
+    fn available_display_modes(&self) -> Vec<DisplayMode> {
+        let (width, height) = self.active_dimensions();
+        vec![DisplayMode {
+            width: width.max(0) as u32,
+            height: height.max(0) as u32,
+            refresh_rate_millihertz: 0,
+        }]
+    }
+
+    fn set_window_mode(&mut self, requested: WindowMode, _width: u32, _height: u32) -> WindowMode {
+        let mode = match requested {
+            WindowMode::ExclusiveFullscreen => WindowMode::BorderlessFullscreen,
+            mode => mode,
+        };
+        let should_be_fullscreen = mode != WindowMode::Windowed;
+        if self.is_fullscreen() != should_be_fullscreen {
+            self.toggle_fullscreen();
+        }
+        mode
     }
 
     fn is_fullscreen(&self) -> bool {

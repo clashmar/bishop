@@ -3,6 +3,7 @@ use super::game_instance::GameInstance;
 use super::save_runtime::SaveRuntime;
 use super::{Engine, EngineEntryMode, EngineRuntimeConfig};
 use crate::save_system::{FileSaveStore, SaveProviderRegistry, SaveStoreHandle};
+use crate::startup::RuntimeSettingsHandle;
 use crate::scripting::lua_ctx::{register_runtime_lua_contexts, register_save_lua_context};
 use bishop::prelude::*;
 use engine_core::camera::CameraManager;
@@ -80,6 +81,7 @@ impl EngineBuilder {
         ctx: PlatformContext,
         save_runtime: SaveRuntime,
         is_playtest: bool,
+        runtime_settings: RuntimeSettingsHandle,
     ) -> Result<Engine, String> {
         let grid_size = game_instance.borrow().game.current_world().grid_size;
         let render_system = RenderSystem::with_grid_size(grid_size);
@@ -105,6 +107,7 @@ impl EngineBuilder {
                 is_playtest,
                 quit_to_title_enabled: self.quit_to_title_enabled,
                 entry_mode: self.entry_mode,
+                runtime_settings,
             },
             render_system,
             menu_manager,
@@ -117,11 +120,12 @@ impl EngineBuilder {
         game_instance: GameInstance,
         ctx: PlatformContext,
         is_playtest: bool,
+        runtime_settings: RuntimeSettingsHandle,
     ) -> Result<Engine, String> {
         let save_runtime = SaveRuntime::new(
             self.save_providers.clone(), self.pending_quit_to_title.clone(), self.save_store.clone(),
         );
         let game_instance = Rc::new(RefCell::new(game_instance));
-        self.into_engine(game_instance, ctx, save_runtime, is_playtest)
+        self.into_engine(game_instance, ctx, save_runtime, is_playtest, runtime_settings)
     }
 }

@@ -44,6 +44,7 @@ pub fn drain_menu_events() -> Vec<String> {
 
 thread_local! {
     static SLIDER_EVENTS: RefCell<Vec<(String, f32)>> = const { RefCell::new(Vec::new()) };
+    static DROPDOWN_EVENTS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Queues a slider value-change event.
@@ -56,4 +57,14 @@ pub fn push_slider_event(key: String, value: f32) {
 /// Drains all pending slider events and returns them.
 pub fn drain_slider_events() -> Vec<(String, f32)> {
     SLIDER_EVENTS.with(|events| events.borrow_mut().drain(..).collect())
+}
+
+/// Queues a dropdown selection event.
+pub fn push_dropdown_event(key: String, value: String) {
+    DROPDOWN_EVENTS.with(|events| events.borrow_mut().push((key, value)));
+}
+
+/// Drains pending dropdown selections.
+pub fn drain_dropdown_events() -> Vec<(String, String)> {
+    DROPDOWN_EVENTS.with(|events| events.borrow_mut().drain(..).collect())
 }

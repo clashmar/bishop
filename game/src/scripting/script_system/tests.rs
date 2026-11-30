@@ -6,6 +6,10 @@ use engine_core::scripting::lua_constants::{lua_dirs, lua_fields, lua_files};
 use engine_core::storage::test_utils::{game_fs_test_lock, TestGameFolder};
 use engine_core::storage::game_folder;
 use engine_core::worlds::*;
+use crate::startup::RuntimeSettings;
+use std::cell::RefCell;
+use std::rc::Rc;
+use uuid::Uuid;
 use std::fs;
 
 fn install_callback_module(lua: &Lua) {
@@ -223,7 +227,13 @@ fn init_executes_globals_prelude_before_main() {
     set_game_name(test_game.name());
     let lua = Lua::new();
     let event_bus = EventBus::default();
-    ScriptSystem::init(&lua, &event_bus);
+    ScriptSystem::init(
+        &lua,
+        &event_bus,
+        Rc::new(RefCell::new(RuntimeSettings::default())),
+        Rc::new(RefCell::new(Vec::new())),
+        Uuid::nil(),
+    );
 
     assert_eq!(lua.globals().get::<String>("bootstrap_order").unwrap(), "gm");
     assert_eq!(lua.globals().get::<String>("saw_input").unwrap(), "space");

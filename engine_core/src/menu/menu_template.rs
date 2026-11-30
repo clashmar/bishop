@@ -85,7 +85,7 @@ impl MenuTemplate {
         }
     }
 
-    /// Counts focusable children (buttons or sliders) in a layout group at the given element index.
+    /// Counts focusable children in a layout group at the given element index.
     pub fn focusable_child_count(&self, element_index: usize) -> usize {
         let Some(element) = self.elements.get(element_index) else {
             return 0;
@@ -99,14 +99,16 @@ impl MenuTemplate {
             .filter(|child| {
                 matches!(
                     child.element.kind,
-                    MenuElementKind::Button(_) | MenuElementKind::Slider(_)
+                    MenuElementKind::Button(_)
+                        | MenuElementKind::Slider(_)
+                        | MenuElementKind::Dropdown(_)
                 ) && child.element.enabled
                     && child.element.visible
             })
             .count()
     }
 
-    /// Gets the nth focusable child (button or slider) in a layout group.
+    /// Gets the nth focusable child in a layout group.
     pub fn get_focusable_child(
         &self,
         element_index: usize,
@@ -122,7 +124,9 @@ impl MenuTemplate {
             .filter(|child| {
                 matches!(
                     child.element.kind,
-                    MenuElementKind::Button(_) | MenuElementKind::Slider(_)
+                    MenuElementKind::Button(_)
+                        | MenuElementKind::Slider(_)
+                        | MenuElementKind::Dropdown(_)
                 ) && child.element.enabled
                     && child.element.visible
             })

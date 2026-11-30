@@ -5,9 +5,13 @@ mod browser_menu;
 pub mod engine_builder;
 pub mod game_instance;
 mod render;
+mod runtime_settings_menu;
 pub mod save_runtime;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "runtime_settings_menu_tests.rs"]
+mod runtime_settings_menu_tests;
 use audio_events::emit_pending_audio_events;
 use render::*;
 
@@ -23,11 +27,13 @@ use crate::physics::events::{emit_physics_events, PhysicsEvents};
 use crate::physics::physics_system::*;
 use crate::physics::runtime::PhysicsRuntime;
 use crate::scripting::script_system::ScriptSystem;
+use crate::startup::{RuntimeSettings, RuntimeSettingsHandle};
 use crate::transitions::room_transition_manager::RoomTransitionManager;
 use crate::transitions::traversal_residency;
 use crate::transitions::world_exit_manager::WorldExitManager;
 use crate::transitions::world_transitions::WorldTransitionManager;
 use bishop::prelude::*;
+use bishop::window::WindowMode;
 use bishop::BishopApp;
 use engine_core::animation::update_animation_sytem;
 use engine_core::audio::AudioManager;
@@ -79,6 +85,9 @@ pub struct Engine {
     pub accumulator: f32,
     /// Runtime state retained by the physics simulation.
     pub(crate) physics_runtime: PhysicsRuntime,
+    runtime_settings: RuntimeSettingsHandle,
+    last_synced_runtime_settings: Option<RuntimeSettings>,
+    applied_window_mode: WindowMode,
     /// Exponential moving average state for accumulator input.
     pub smoothed_dt: SmoothedDtState,
     /// Background audio service, polled once per frame.
@@ -114,6 +123,13 @@ enum RequestedSessionAction {
 impl BishopApp for Engine {
     async fn frame(&mut self, ctx: PlatformContext) {
         crate::input::capture_input_snapshot(&ctx, &self.game_instance, &self.input_settings);
+        self.apply_runtime_window_settings();
+        runtime_settings_menu::sync_bound_settings(
+            &mut self.menu_manager,
+            &self.runtime_settings,
+            &self.lua,
+            &mut self.last_synced_runtime_settings,
+        );
         let raw_dt = ctx.borrow().get_frame_time();
         let smoothed = smooth_dt(&mut self.smoothed_dt, raw_dt, 0.9);
         let dt = snap_dt(smoothed);
@@ -179,7 +195,9 @@ impl BishopApp for Engine {
         self.render(&ctx, alpha);
 
         // Process ui events and any queued menu-open callbacks.
-        self.game_instance.borrow().drain_ui_events();
+        self.game_instance.borrow().drain_menu_action_events();
+        let event_bus = self.game_instance.borrow().game.script_manager.event_bus.clone();
+        runtime_settings_menu::process_bound_setting_events(&self.menu_manager, &self.lua, &event_bus);
         ScriptSystem::process_commands(self);
     }
 }
@@ -191,9 +209,23 @@ pub(crate) struct EngineRuntimeConfig {
     pub(crate) is_playtest: bool,
     pub(crate) quit_to_title_enabled: bool,
     pub(crate) entry_mode: EngineEntryMode,
+    pub(crate) runtime_settings: RuntimeSettingsHandle,
 }
 
 impl Engine {
+    fn apply_runtime_window_settings(&mut self) {
+        let settings = self.runtime_settings.borrow();
+        let mode = settings.window.mode;
+        if mode != self.applied_window_mode {
+            self.ctx.borrow_mut().set_window_mode(
+                mode,
+                settings.window.width,
+                settings.window.height,
+            );
+            self.applied_window_mode = mode;
+        }
+    }
+
     /// Creates a new Engine with the given configuration and session entry mode.
     fn new(
         game_instance: Rc<RefCell<GameInstance>>,
@@ -206,6 +238,9 @@ impl Engine {
         menu_manager.set_action_handler(GameMenuHandler);
         menu_manager.set_latest_save_available(cfg.save_runtime.has_latest_save());
 
+        let settings = cfg.runtime_settings.borrow();
+        let applied_window_mode = settings.window.mode;
+        drop(settings);
         let game_state = apply_entry_mode(&mut menu_manager, cfg.entry_mode);
         let mut audio_manager = AudioManager::new::<PlatformAudioBackend>();
         if let Some(source @ ResourceSource::Prefetched(_)) =
@@ -231,6 +266,9 @@ impl Engine {
             quit_to_title_enabled: cfg.quit_to_title_enabled,
             accumulator: 0.0,
             physics_runtime: PhysicsRuntime::default(),
+            runtime_settings: cfg.runtime_settings,
+            last_synced_runtime_settings: None,
+            applied_window_mode,
             smoothed_dt: SmoothedDtState::default(),
             audio_manager,
         };

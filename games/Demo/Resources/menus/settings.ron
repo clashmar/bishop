@@ -12,11 +12,11 @@
             kind: LayoutGroup((
                 layout: (
                     direction: Vertical,
-                    spacing: 16.0,
+                    spacing: 8.0,
                     padding: (
-                        top: 32.0,
+                        top: 24.0,
                         right: 32.0,
-                        bottom: 32.0,
+                        bottom: 24.0,
                         left: 32.0,
                     ),
                     alignment: (
@@ -24,7 +24,7 @@
                         vertical: Middle,
                     ),
                     item_width: 300.0,
-                    item_height: 40.0,
+                    item_height: 32.0,
                 ),
                 children: [
                     /*[0]*/ (
@@ -72,6 +72,7 @@
                             ),
                             enabled: true,
                             enabled_when: Always,
+                            setting_binding: Some(MasterVolume),
                             visible: true,
                             z_order: 0,
                             class: None,
@@ -105,6 +106,7 @@
                             ),
                             enabled: true,
                             enabled_when: Always,
+                            setting_binding: Some(MusicVolume),
                             visible: true,
                             z_order: 0,
                             class: None,
@@ -138,6 +140,7 @@
                             ),
                             enabled: true,
                             enabled_when: Always,
+                            setting_binding: Some(SfxVolume),
                             visible: true,
                             z_order: 0,
                             class: None,
@@ -146,6 +149,115 @@
                         managed: true,
                     ),
                     /*[4]*/ (
+                        element: (
+                            name: "display_mode_label",
+                            kind: Label((
+                                text_key: "Display Mode",
+                                font_size: 18.0,
+                                font: None,
+                                alignment: Left,
+                            )),
+                            rect: (
+                                x: 0.0,
+                                y: 0.0,
+                                w: 0.2,
+                                h: 0.04,
+                            ),
+                            enabled: true,
+                            enabled_when: Always,
+                            visible: true,
+                            z_order: 0,
+                            class: None,
+                            style_id: None,
+                        ),
+                        managed: true,
+                    ),
+                    /*[5]*/ (
+                        element: (
+                            name: "window_mode",
+                            kind: Dropdown((
+                                key: "window_mode",
+                                options: [],
+                                default_value: "windowed",
+                                nav_targets: (
+                                    up: None,
+                                    down: None,
+                                    left: None,
+                                    right: None,
+                                ),
+                            )),
+                            rect: (
+                                x: 0.0,
+                                y: 0.0,
+                                w: 0.2,
+                                h: 0.04,
+                            ),
+                            enabled: true,
+                            enabled_when: Always,
+                            setting_binding: Some(WindowMode),
+                            visible: true,
+                            z_order: 0,
+                            class: None,
+                            style_id: None,
+                        ),
+                        managed: true,
+                    ),
+                    /*[6]*/ (
+                        element: (
+                            name: "resolution_label",
+                            kind: Label((
+                                text_key: "Resolution (next launch)",
+                                font_size: 18.0,
+                                font: None,
+                                alignment: Left,
+                            )),
+                            rect: (
+                                x: 0.0,
+                                y: 0.0,
+                                w: 0.2,
+                                h: 0.04,
+                            ),
+                            enabled: true,
+                            enabled_when: Always,
+                            setting_binding: Some(WindowResolution),
+                            visible: true,
+                            z_order: 0,
+                            class: None,
+                            style_id: None,
+                        ),
+                        managed: true,
+                    ),
+                    /*[7]*/ (
+                        element: (
+                            name: "resolution",
+                            kind: Dropdown((
+                                key: "resolution",
+                                options: [],
+                                default_value: "",
+                                nav_targets: (
+                                    up: None,
+                                    down: None,
+                                    left: None,
+                                    right: None,
+                                ),
+                            )),
+                            rect: (
+                                x: 0.0,
+                                y: 0.0,
+                                w: 0.2,
+                                h: 0.04,
+                            ),
+                            enabled: true,
+                            enabled_when: Always,
+                            setting_binding: Some(WindowResolution),
+                            visible: true,
+                            z_order: 0,
+                            class: None,
+                            style_id: None,
+                        ),
+                        managed: true,
+                    ),
+                    /*[8]*/ (
                         element: (
                             name: "",
                             kind: Button((
@@ -185,9 +297,9 @@
             )),
             rect: (
                 x: 0.30694216,
-                y: 0.35,
+                y: 0.25,
                 w: 0.38611567,
-                h: 0.3,
+                h: 0.5,
             ),
             enabled: true,
             enabled_when: Always,

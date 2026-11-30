@@ -3,7 +3,7 @@ use super::{
     rebootstrap::{entry_mode_for_intent, StartupIntent, StartupRequest},
     runtime_icon::playtest_game_name_from_payload as parse_playtest_game_name,
     save_restore::{apply_restore_phase, load_restore_document}, StartupAsset,
-    StartupScreenContent, StartupScreenSpec,
+    RuntimeSettingsHandle, StartupScreenContent, StartupScreenSpec,
 };
 use crate::diagnostics::{StartupTelemetryRecorder, StartupTelemetryStage};
 use crate::engine::{Engine, EngineBuilder, EngineEntryMode, GameInstance, SaveRuntime};
@@ -82,17 +82,25 @@ pub struct StartupController {
     fallback_started_at_secs: Option<f64>,
     error: Option<String>,
     startup_telemetry: Option<StartupTelemetryRecorder>,
+    runtime_settings: RuntimeSettingsHandle,
 }
 
 impl StartupController {
     /// Creates a startup controller from the given [`StartupRequest`](StartupRequest).
-    pub fn from_request(request: StartupRequest) -> Self {
+    pub fn from_request(
+        request: StartupRequest,
+        runtime_settings: RuntimeSettingsHandle,
+    ) -> Self {
         let intent = request.intent.clone();
-        Self::new_with_intent(request.source, intent)
+        Self::new_with_intent(request.source, intent, runtime_settings)
     }
 
     /// Creates a startup controller for the given source and intent.
-    pub fn new_with_intent(source: StartupSource, intent: StartupIntent) -> Self {
+    pub fn new_with_intent(
+        source: StartupSource,
+        intent: StartupIntent,
+        runtime_settings: RuntimeSettingsHandle,
+    ) -> Self {
         let startup_asset = load_initial_startup(&source);
         let source_for_task = source.clone();
         Self {
@@ -112,12 +120,13 @@ impl StartupController {
             fallback_started_at_secs: None,
             error: None,
             startup_telemetry: None,
+            runtime_settings,
         }
     }
 
     /// Creates a startup controller for the given source.
-    pub fn new(source: StartupSource) -> Self {
-        Self::new_with_intent(source, StartupIntent::Raw)
+    pub fn new(source: StartupSource, runtime_settings: RuntimeSettingsHandle) -> Self {
+        Self::new_with_intent(source, StartupIntent::Raw, runtime_settings)
     }
 
     /// Advances bootstrap and returns the fully-built engine once ready.
@@ -230,8 +239,9 @@ impl StartupController {
         loaded: LoadedStartupData,
     ) -> Result<Engine, String> {
         let mut startup_telemetry = self.startup_telemetry.take().unwrap_or_default();
+        let runtime_settings = self.runtime_settings.clone();
         let result = startup_telemetry.measure(StartupTelemetryStage::BuildEngine, || {
-            try_build_engine(ctx, request, loaded)
+            try_build_engine(ctx, request, loaded, runtime_settings)
         });
         emit_startup_telemetry(&startup_telemetry);
         if result.is_err() {
@@ -386,6 +396,7 @@ fn try_build_engine(
     ctx: PlatformContext,
     request: StartupRequest,
     loaded: LoadedStartupData,
+    runtime_settings: RuntimeSettingsHandle,
 ) -> Result<Engine, String> {
     // Register save Lua context before any bootstrap scripts run so that
     // scripts can register save providers during load.
@@ -414,10 +425,11 @@ fn try_build_engine(
                         game,
                         &builder.lua,
                         &mut builder.camera_manager,
+                        runtime_settings.clone(),
                     )?
                 };
 
-                builder.assemble(game_instance, ctx, false)
+                builder.assemble(game_instance, ctx, false, runtime_settings)
             }
             LoadedStartupData::Playtest {
                 startup_asset,
@@ -440,10 +452,11 @@ fn try_build_engine(
                         game,
                         &builder.lua,
                         &mut builder.camera_manager,
+                        runtime_settings.clone(),
                     )?
                 };
 
-                builder.assemble(game_instance, ctx, true)
+                builder.assemble(game_instance, ctx, true, runtime_settings)
             }
         },
         StartupIntent::LoadLatest => {
@@ -484,10 +497,20 @@ fn try_build_engine(
 
             let game_instance = {
                 let mut ctx_ref = ctx.borrow_mut();
-                GameInstance::from_prepared(&mut *ctx_ref, prepared, &mut builder.camera_manager)
+                GameInstance::from_prepared(
+                    &mut *ctx_ref,
+                    prepared,
+                    &mut builder.camera_manager,
+                )
             };
 
-            ScriptSystem::init(&builder.lua, &game_instance.game.script_manager.event_bus);
+            ScriptSystem::init(
+                &builder.lua,
+                &game_instance.game.script_manager.event_bus,
+                runtime_settings.clone(),
+                Rc::new(RefCell::new(ctx.borrow().available_display_modes())),
+                game_id,
+            );
 
             let entry_mode =
                 entry_mode_for_intent(&StartupIntent::LoadLatest, EngineEntryMode::Playing);
@@ -495,7 +518,13 @@ fn try_build_engine(
             let mut engine = builder
                 .entry_mode(entry_mode)
                 .quit_to_title_enabled(quit_to_title_enabled)
-                .into_engine(game_instance, ctx.clone(), save_runtime, is_playtest)?;
+                .into_engine(
+                    game_instance,
+                    ctx.clone(),
+                    save_runtime,
+                    is_playtest,
+                    runtime_settings,
+                )?;
 
             {
                 let mut game_ref = engine.game_instance.borrow_mut();

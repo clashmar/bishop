@@ -123,6 +123,7 @@ impl MenuEditor {
                         MenuElementKind::Panel(_) => Vec2::new(0.16, 0.185),
                         MenuElementKind::LayoutGroup(_) => Vec2::new(0.25, 0.30),
                         MenuElementKind::Slider(_) => Vec2::new(0.20, 0.037),
+                        MenuElementKind::Dropdown(_) => Vec2::new(0.30, 0.06),
                     };
 
                     // Check if a layout group is selected to add as child

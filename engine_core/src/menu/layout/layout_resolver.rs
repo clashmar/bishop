@@ -21,7 +21,11 @@ pub fn resolve_layout(group: &LayoutGroupElement, group_rect: Rect) -> Vec<Rect>
     let inner_w = group_rect.w - pad_left - pad_right;
     let inner_h = group_rect.h - pad_top - pad_bottom;
 
-    let managed_count = group.children.iter().filter(|c| c.managed).count();
+    let managed_count = group
+        .children
+        .iter()
+        .filter(|child| child.managed && child.element.visible)
+        .count();
 
     let managed_rects =
         compute_managed_positions(*layout, managed_count, Vec2::new(inner_w, inner_h));
@@ -31,7 +35,7 @@ pub fn resolve_layout(group: &LayoutGroupElement, group_rect: Rect) -> Vec<Rect>
         .children
         .iter()
         .map(|child| {
-            if child.managed {
+            if child.managed && child.element.visible {
                 let base = if managed_index < managed_rects.len() {
                     managed_rects[managed_index]
                 } else {
@@ -44,6 +48,8 @@ pub fn resolve_layout(group: &LayoutGroupElement, group_rect: Rect) -> Vec<Rect>
                     base.w,
                     base.h,
                 )
+            } else if child.managed {
+                Rect::default()
             } else {
                 Rect::new(
                     group_rect.x + child.element.rect.x,
@@ -126,5 +132,41 @@ fn align_offset_h(h_align: HorizontalAlign, container: f32, content: f32) -> f32
         HorizontalAlign::Left => 0.0,
         HorizontalAlign::Center => (container - content).max(0.0) / 2.0,
         HorizontalAlign::Right => (container - content).max(0.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_layout;
+    use crate::menu::elements::{LayoutChild, LayoutGroupElement, LabelElement, MenuElement, MenuElementKind};
+    use crate::menu::{Alignment, LayoutConfig, Padding};
+    use bishop::Rect;
+
+    #[test]
+    fn hidden_managed_children_do_not_leave_gaps_in_layout() {
+        let visible_child = || LayoutChild {
+            element: MenuElement::new(
+                MenuElementKind::Label(LabelElement::default()),
+                Rect::default(),
+            ),
+            managed: true,
+        };
+        let mut hidden = visible_child();
+        hidden.element.visible = false;
+        let group = LayoutGroupElement {
+            layout: LayoutConfig::vertical()
+                .with_alignment(Alignment::top_left())
+                .with_padding(Padding::uniform(0.0))
+                .with_spacing(0.0)
+                .with_item_size(100.0, 100.0),
+            children: vec![visible_child(), hidden, visible_child()],
+            ..Default::default()
+        };
+
+        let rects = resolve_layout(&group, Rect::new(0.0, 0.0, 1.0, 1.0));
+
+        assert_eq!(rects[0].y, 0.0);
+        assert_eq!(rects[1], Rect::default());
+        assert_eq!(rects[2].y, 100.0 / 1080.0);
     }
 }

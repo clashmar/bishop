@@ -73,6 +73,7 @@ impl ElementKind for SliderElement {
             rect: self.default_rect(),
             enabled: true,
             enabled_when: MenuEnabledWhen::Always,
+            setting_binding: None,
             visible: true,
             z_order: 0,
             class: None,

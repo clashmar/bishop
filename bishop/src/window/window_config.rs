@@ -1,5 +1,18 @@
 //! Window configuration types for bishop applications.
 
+use serde::{Deserialize, Serialize};
+
+/// The display mode used when creating or updating a window.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum WindowMode {
+    /// Use a normal resizable window.
+    Windowed,
+    /// Fill the current monitor without selecting a display mode.
+    BorderlessFullscreen,
+    /// Use a specific display mode on the current monitor.
+    ExclusiveFullscreen,
+}
+
 /// Window configuration for bishop applications.
 #[derive(Debug, Clone)]
 pub struct WindowConfig {
@@ -9,8 +22,8 @@ pub struct WindowConfig {
     pub width: u32,
     /// Initial window height in logical pixels.
     pub height: u32,
-    /// Whether to start in fullscreen mode.
-    pub fullscreen: bool,
+    /// The display mode used to create the window.
+    pub mode: WindowMode,
     /// Whether the window can be resized.
     pub resizable: bool,
     /// Optional icon used for window-level surfaces.
@@ -25,7 +38,7 @@ impl Default for WindowConfig {
             title: "Bishop Application".to_string(),
             width: 800,
             height: 600,
-            fullscreen: false,
+            mode: WindowMode::Windowed,
             resizable: true,
             window_icon: None,
             app_icon: None,
@@ -49,9 +62,9 @@ impl WindowConfig {
         self
     }
 
-    /// Sets whether the window starts in fullscreen mode.
-    pub fn with_fullscreen(mut self, fullscreen: bool) -> Self {
-        self.fullscreen = fullscreen;
+    /// Sets the display mode used to create the window.
+    pub fn with_mode(mut self, mode: WindowMode) -> Self {
+        self.mode = mode;
         self
     }
 

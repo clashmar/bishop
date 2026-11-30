@@ -13,6 +13,7 @@ pub static ENGINE_SCRIPTS: &[(&str, &str)] = &[
     ("runtime/grid.lua", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/_engine/runtime/grid.lua"))),
     ("runtime/save.lua", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/_engine/runtime/save.lua"))),
     ("runtime/script.lua", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/_engine/runtime/script.lua"))),
+    ("runtime/settings.lua", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/_engine/runtime/settings.lua"))),
     ("runtime/spatial.lua", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/_engine/runtime/spatial.lua"))),
     ("runtime/text.lua", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/_engine/runtime/text.lua"))),
     ("ui/color.lua", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/_engine/ui/color.lua"))),

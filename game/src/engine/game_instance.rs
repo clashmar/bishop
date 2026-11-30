@@ -1,18 +1,20 @@
 use bishop::prelude::*;
 use crate::scripting::script_system::ScriptSystem;
+use crate::startup::RuntimeSettingsHandle;
 use crate::transitions::world_transitions::resolve_world_start;
 use engine_core::camera::{get_room_cameras, CameraManager};
 use engine_core::diagnostics::TraversalResidencyDiagnostics;
 use engine_core::ecs::{Active, CurrentRoom, Entity, SubPixel, Transform, WorldEntry, update_entity_position};
 use engine_core::game::Game;
-use engine_core::menu::{drain_menu_events, drain_slider_events};
+use engine_core::menu::drain_menu_events;
 use engine_core::rendering::{visual_position, RoomRenderState};
 use engine_core::storage::hydrate_initial_payloads_for_runtime;
 use engine_core::worlds::{Room, RoomId, RoomLayer};
 use mlua::Lua;
-use mlua::Value;
 use mlua::Variadic;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Intermediate result after loading game data but before final runtime assembly.
 ///
@@ -39,10 +41,18 @@ impl GameInstance {
         game: Game,
         lua: &Lua,
         camera_manager: &mut CameraManager,
+        runtime_settings: RuntimeSettingsHandle,
     ) -> Result<Self, String> {
         let prepared = Self::prepare_loaded_game(lua, game)?;
+        let game_id = prepared.game.id;
         let instance = Self::from_prepared(ctx, prepared, camera_manager);
-        ScriptSystem::init(lua, &instance.game.script_manager.event_bus);
+        ScriptSystem::init(
+            lua,
+            &instance.game.script_manager.event_bus,
+            runtime_settings,
+            Rc::new(RefCell::new(ctx.available_display_modes())),
+            game_id,
+        );
         Ok(instance)
     }
 
@@ -52,10 +62,18 @@ impl GameInstance {
         game: Game,
         lua: &Lua,
         camera_manager: &mut CameraManager,
+        runtime_settings: RuntimeSettingsHandle,
     ) -> Result<Self, String> {
         let prepared = Self::prepare_loaded_room(lua, room, game)?;
+        let game_id = prepared.game.id;
         let instance = Self::from_prepared(ctx, prepared, camera_manager);
-        ScriptSystem::init(lua, &instance.game.script_manager.event_bus);
+        ScriptSystem::init(
+            lua,
+            &instance.game.script_manager.event_bus,
+            runtime_settings,
+            Rc::new(RefCell::new(ctx.available_display_modes())),
+            game_id,
+        );
         Ok(instance)
     }
 
@@ -177,9 +195,8 @@ impl GameInstance {
         }
     }
 
-    /// Drains events generated during UI rendering and forwards them to the event bus.
-    pub fn drain_ui_events(&self) {
-        self.emit_slider_events();
+    /// Drains custom menu actions and forwards them to the event bus.
+    pub fn drain_menu_action_events(&self) {
         self.emit_menu_events();
     }
 
@@ -239,14 +256,4 @@ impl GameInstance {
         }
     }
 
-    /// Drains pending slider events and emits them to the Lua event bus.
-    fn emit_slider_events(&self) {
-        let events = drain_slider_events();
-        for (key, value) in events {
-            self.game.script_manager.event_bus.emit(
-                format!("slider:{key}"),
-                Variadic::from_iter([Value::Number(value as f64)]),
-            );
-        }
-    }
 }
