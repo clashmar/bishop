@@ -19,6 +19,7 @@ pub(crate) enum CollectedLightSource<'a> {
     },
     Directional {
         light: &'a DirectionalLight,
+        origin: Vec2,
         direction: Vec2,
     },
     Area {
@@ -209,11 +210,13 @@ impl<'a> RoomLayerLighting<'a> {
         &mut self,
         entity: Entity,
         light: &'a DirectionalLight,
+        origin: Vec2,
     ) {
         self.lights.push(CollectedLight {
             entity,
             source: CollectedLightSource::Directional {
                 light,
+                origin,
                 direction: light.normalized_direction().unwrap_or(light.direction),
             },
         });

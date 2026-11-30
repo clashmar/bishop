@@ -3,10 +3,15 @@
 use bytemuck::{Pod, Zeroable};
 use super::fullscreen_quad::FullscreenQuadRenderer;
 use super::render_target::BishopRenderTarget;
-use crate::material::{AmbientPassParams, EmissionPassParams, PointLightPassParams};
+use crate::material::{
+    AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams,
+};
 use occlusion::OcclusionMaskRenderer;
 
+mod area;
 mod occlusion;
+mod point;
+mod spot;
 #[cfg(test)]
 mod tests;
 
@@ -17,16 +22,6 @@ const FULLSCREEN_QUAD_CAMERA_SIZE: (f32, f32) = (1.0, 1.0);
 struct AmbientUniforms {
     color: [f32; 4],
     settings: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct PointLightUniforms {
-    center_radius_intensity: [f32; 4],
-    color: [f32; 4],
-    settings: [f32; 4],
-    resolution: [f32; 4],
-    pixel_grid_origin: [f32; 4],
 }
 
 #[repr(C)]
@@ -200,11 +195,50 @@ impl PassPipeline {
             ],
         })
     }
+
+    fn draw(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        quad: &FullscreenQuadRenderer,
+        source: &BishopRenderTarget,
+        secondary_source: &BishopRenderTarget,
+        destination: &BishopRenderTarget,
+    ) {
+        let texture_group = self.create_texture_bind_group(device, source, secondary_source);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("lighting_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: destination.render_view(),
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        quad.update_camera(
+            queue,
+            FULLSCREEN_QUAD_CAMERA_SIZE.0,
+            FULLSCREEN_QUAD_CAMERA_SIZE.1,
+        );
+        pass.set_pipeline(&self.pipeline);
+        quad.prepare_pass(&mut pass);
+        pass.set_bind_group(1, &self.uniform_bind_group, &[]);
+        pass.set_bind_group(2, &texture_group, &[]);
+        quad.draw(&mut pass);
+    }
 }
 
 pub(crate) struct LightingRenderer {
     ambient: PassPipeline,
-    point: PassPipeline,
+    point: point::PointLightPass,
+    spot: spot::SpotLightPass,
+    area: area::AreaLightPass,
     emission: PassPipeline,
     composite: PassPipeline,
     occlusion: OcclusionMaskRenderer,
@@ -225,14 +259,9 @@ impl LightingRenderer {
             "room_ambient_pass",
             format!("{vertex}\n{}", include_str!("../shaders/room_ambient.wgsl")),
         );
-        let point = PassPipeline::new(
-            device,
-            format,
-            quad.camera_bind_group_layout(),
-            std::mem::size_of::<PointLightUniforms>() as u64,
-            "point_light_pass",
-            format!("{vertex}\n{}", include_str!("../shaders/point_light.wgsl")),
-        );
+        let point = point::PointLightPass::new(device, format, quad.camera_bind_group_layout());
+        let spot = spot::SpotLightPass::new(device, format, quad.camera_bind_group_layout());
+        let area = area::AreaLightPass::new(device, format, quad.camera_bind_group_layout());
         let emission = PassPipeline::new(
             device,
             format,
@@ -254,7 +283,7 @@ impl LightingRenderer {
             format,
             quad.camera_bind_group_layout(),
         );
-        Self { ambient, point, emission, composite, occlusion }
+        Self { ambient, point, spot, area, emission, composite, occlusion }
     }
 
     pub(crate) fn ambient(
@@ -272,7 +301,7 @@ impl LightingRenderer {
             settings: [params.darkness.clamp(0.0, 1.0), params.exposure.max(0.0), 0.0, 0.0],
         };
         queue.write_buffer(&self.ambient.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
-        self.draw(device, queue, encoder, quad, &self.ambient, source, source, destination);
+        self.ambient.draw(device, queue, encoder, quad, source, source, destination);
     }
 
     pub(crate) fn visibility_mask(
@@ -283,7 +312,7 @@ impl LightingRenderer {
         quad: &FullscreenQuadRenderer,
         occluders: &BishopRenderTarget,
         destination: &BishopRenderTarget,
-        params: PointLightPassParams,
+        geometry: LightPassGeometry,
     ) {
         self.occlusion.render(
             device,
@@ -292,11 +321,11 @@ impl LightingRenderer {
             quad,
             occluders,
             destination,
-            params,
+            geometry,
         );
     }
 
-    pub(crate) fn point(
+    pub(crate) fn direct(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -305,41 +334,40 @@ impl LightingRenderer {
         source: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         visibility_mask: Option<&BishopRenderTarget>,
-        params: PointLightPassParams,
+        params: LightPassParams,
     ) {
-        let uniforms = PointLightUniforms {
-            center_radius_intensity: [
-                params.center[0],
-                params.center[1],
-                params.radius.max(0.0),
-                params.intensity.max(0.0),
-            ],
-            color: [params.color[0], params.color[1], params.color[2], 1.0],
-            settings: [
-                params.attenuation.max(0.0),
-                params.pixel_size.max(1.0),
-                if params.pixelated { 1.0 } else { 0.0 },
-                if visibility_mask.is_some() { 1.0 } else { 0.0 },
-            ],
-            resolution: [destination.width() as f32, destination.height() as f32, 0.0, 0.0],
-            pixel_grid_origin: [
-                params.pixel_grid_origin[0],
-                params.pixel_grid_origin[1],
-                0.0,
-                0.0,
-            ],
-        };
-        queue.write_buffer(&self.point.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
-        self.draw(
-            device,
-            queue,
-            encoder,
-            quad,
-            &self.point,
-            source,
-            visibility_mask.unwrap_or(source),
-            destination,
-        );
+        match params.geometry {
+            LightPassGeometry::Point { .. } => self.point.render(
+                device,
+                queue,
+                encoder,
+                quad,
+                source,
+                destination,
+                visibility_mask,
+                params,
+            ),
+            LightPassGeometry::Spot { .. } => self.spot.render(
+                device,
+                queue,
+                encoder,
+                quad,
+                source,
+                destination,
+                visibility_mask,
+                params,
+            ),
+            LightPassGeometry::Area { .. } => self.area.render(
+                device,
+                queue,
+                encoder,
+                quad,
+                source,
+                destination,
+                visibility_mask,
+                params,
+            ),
+        }
     }
 
     pub(crate) fn emission(
@@ -370,12 +398,11 @@ impl LightingRenderer {
             ],
         };
         queue.write_buffer(&self.emission.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
-        self.draw(
+        self.emission.draw(
             device,
             queue,
             encoder,
             quad,
-            &self.emission,
             source_mask,
             illumination,
             destination,
@@ -392,53 +419,15 @@ impl LightingRenderer {
         illumination: &BishopRenderTarget,
         destination: &BishopRenderTarget,
     ) {
-        self.draw(
+        self.composite.draw(
             device,
             queue,
             encoder,
             quad,
-            &self.composite,
             albedo,
             illumination,
             destination,
         );
     }
 
-    fn draw(
-        &self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        quad: &FullscreenQuadRenderer,
-        pipeline: &PassPipeline,
-        source: &BishopRenderTarget,
-        secondary_source: &BishopRenderTarget,
-        destination: &BishopRenderTarget,
-    ) {
-        let texture_group = pipeline.create_texture_bind_group(device, source, secondary_source);
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("lighting_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: destination.render_view(),
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        quad.update_camera(
-            queue,
-            FULLSCREEN_QUAD_CAMERA_SIZE.0,
-            FULLSCREEN_QUAD_CAMERA_SIZE.1,
-        );
-        pass.set_pipeline(&pipeline.pipeline);
-        quad.prepare_pass(&mut pass);
-        pass.set_bind_group(1, &pipeline.uniform_bind_group, &[]);
-        pass.set_bind_group(2, &texture_group, &[]);
-        quad.draw(&mut pass);
-    }
 }

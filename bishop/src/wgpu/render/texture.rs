@@ -34,6 +34,26 @@ impl WgpuTexture {
         width: u32,
         height: u32,
     ) -> Self {
+        Self::from_rgba_with_format(
+            device,
+            queue,
+            texture_bind_group_layout,
+            data,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        )
+    }
+
+    fn from_rgba_with_format(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture_bind_group_layout: &wgpu::BindGroupLayout,
+        data: &[u8],
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Self {
         let size = wgpu::Extent3d {
             width,
             height,
@@ -46,7 +66,7 @@ impl WgpuTexture {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });

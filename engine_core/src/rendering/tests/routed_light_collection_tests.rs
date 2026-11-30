@@ -139,7 +139,8 @@ fn collect_interpolated_room_layer_maps_collects_each_light_kind_with_transforme
         _ => panic!("spot light should sort second for an entity"),
     }
     match collected[2].source {
-        CollectedLightSource::Directional { direction, .. } => {
+        CollectedLightSource::Directional { origin, direction, .. } => {
+            assert_eq!(origin, vec2(6.0, 6.0));
             assert_eq!(direction, vec2(0.6, 0.8));
         }
         _ => panic!("directional light should sort third for an entity"),
@@ -193,8 +194,20 @@ fn collect_interpolated_room_layer_maps_collects_each_light_kind_with_transforme
         _ => panic!("spot light should route second for an entity"),
     }
     match routed[2].kind {
-        crate::rendering::room_layer_rendering::RoutedLightKind::Directional { direction } => {
+        crate::rendering::room_layer_rendering::RoutedLightKind::Directional {
+            origin,
+            direction,
+            range,
+            attenuation,
+            inner_angle_radians,
+            outer_angle_radians,
+        } => {
+            assert_eq!(origin, camera.world_to_screen(vec2(6.0, 6.0), 128.0, 128.0));
             assert!((direction - screen_direction(vec2(0.6, 0.8))).length() < 1.0e-5);
+            assert_eq!(range, 64.0 * scale);
+            assert_eq!(attenuation, 1.0);
+            assert_eq!(inner_angle_radians, 20.0_f32.to_radians());
+            assert_eq!(outer_angle_radians, 40.0_f32.to_radians());
         }
         _ => panic!("directional light should route third for an entity"),
     }

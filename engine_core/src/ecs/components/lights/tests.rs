@@ -57,24 +57,39 @@ fn light_source_spot_light_rejects_invalid_direction_range_and_cone_order() {
 }
 
 #[test]
-fn light_source_directional_light_defaults_normalize_and_reject_zero_direction() -> Result<(), ron::Error> {
+fn light_source_directional_light_defaults_normalize_and_reject_invalid_beam_geometry() -> Result<(), ron::Error> {
     let mut directional = DirectionalLight::default();
     assert_eq!(directional.direction, vec2(1.0, 0.0));
+    assert_eq!(directional.range, 64.0);
+    assert_eq!(directional.attenuation, 1.0);
+    assert_eq!((directional.inner_angle_degrees, directional.outer_angle_degrees), (20.0, 40.0));
     assert!(directional.validate().is_ok());
     let normalized = directional.normalized_direction().unwrap();
     assert!((normalized.length() - 1.0).abs() < 1.0e-6);
 
     directional.settings.intensity = 3.0;
+    directional.range = 128.0;
+    directional.outer_angle_degrees = 60.0;
     directional.shadow = ShadowSettings { softness: 1.5 };
     let restored: DirectionalLight = ron::from_str(&ron::to_string(&directional)?)?;
     assert_eq!(restored.settings.intensity, 3.0);
+    assert_eq!(restored.range, 128.0);
+    assert_eq!(restored.outer_angle_degrees, 60.0);
     assert_eq!(restored.shadow.softness, 1.5);
     assert!(COMPONENTS
         .iter()
         .any(|entry| entry.type_name == comp_type_name::<DirectionalLight>()));
 
     let fields = directional.fields();
-    for name in ["direction", "intensity", "softness"] {
+    for name in [
+        "direction",
+        "range",
+        "attenuation",
+        "inner_angle_degrees",
+        "outer_angle_degrees",
+        "intensity",
+        "softness",
+    ] {
         assert!(fields.iter().any(|field| field.name == name), "missing {name}");
     }
 
@@ -87,6 +102,18 @@ fn light_source_directional_light_defaults_normalize_and_reject_zero_direction()
     assert_eq!(
         directional.validate(),
         Err(DirectionalLightValidationError::InvalidDirection)
+    );
+    directional.direction = vec2(1.0, 0.0);
+    directional.range = 0.0;
+    assert_eq!(
+        directional.validate(),
+        Err(DirectionalLightValidationError::InvalidRange)
+    );
+    directional.range = 64.0;
+    directional.outer_angle_degrees = 0.0;
+    assert_eq!(
+        directional.validate(),
+        Err(DirectionalLightValidationError::InvalidConeAngles)
     );
     Ok(())
 }

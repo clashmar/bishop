@@ -1,15 +1,30 @@
 use crate::BishopContext;
-use crate::material::{AmbientPassParams, PointLightPassParams};
+use crate::material::{AmbientPassParams, LightPassGeometry, LightPassParams};
 use crate::types::Color;
 
-/// One repeatable point-light profiling case.
+/// Direct-light kind measured by the shared profiling fixture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum LightingProfileSourceKind {
+    /// Radial point source.
+    Point,
+    /// Cone-shaped spotlight.
+    Spot,
+    /// Normal-dependent directional source.
+    Directional,
+    /// Four-sample rectangular emitter.
+    Area,
+}
+
+/// One repeatable direct-light profiling case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LightingProfileCase {
+    /// Direct-light source kind exercised by the case.
+    pub source_kind: LightingProfileSourceKind,
     /// Width of the offscreen target in pixels.
     pub target_width: u32,
     /// Height of the offscreen target in pixels.
     pub target_height: u32,
-    /// Number of point-light passes in the case.
+    /// Number of direct-light passes in the case.
     pub light_count: usize,
     /// Number of authored rectangles in the occluder coverage.
     pub occluder_count: usize,
@@ -26,19 +41,49 @@ pub struct LightingProfileMeasurement {
 
 /// Cases used to compare light and occluder scaling across render backends.
 pub const LIGHTING_PROFILE_CASES: &[LightingProfileCase] = &[
-    profile_case(120, 90, 1, 1),
-    profile_case(120, 90, 4, 1),
-    profile_case(120, 90, 8, 1),
-    profile_case(120, 90, 1, 4),
-    profile_case(120, 90, 4, 4),
-    profile_case(120, 90, 8, 4),
-    profile_case(120, 90, 1, 8),
-    profile_case(120, 90, 4, 8),
-    profile_case(120, 90, 8, 8),
-    profile_case(240, 180, 4, 4),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 1, 1),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 4, 1),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 8, 1),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 1, 4),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 4, 4),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 8, 4),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 1, 8),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 4, 8),
+    profile_case(LightingProfileSourceKind::Point, 120, 90, 8, 8),
+    profile_case(LightingProfileSourceKind::Point, 240, 180, 4, 4),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 1, 1),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 4, 1),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 8, 1),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 1, 4),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 4, 4),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 8, 4),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 1, 8),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 4, 8),
+    profile_case(LightingProfileSourceKind::Spot, 120, 90, 8, 8),
+    profile_case(LightingProfileSourceKind::Spot, 240, 180, 4, 4),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 1, 1),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 4, 1),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 8, 1),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 1, 4),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 4, 4),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 8, 4),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 1, 8),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 4, 8),
+    profile_case(LightingProfileSourceKind::Directional, 120, 90, 8, 8),
+    profile_case(LightingProfileSourceKind::Directional, 240, 180, 4, 4),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 1, 1),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 4, 1),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 8, 1),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 1, 4),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 4, 4),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 8, 4),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 1, 8),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 4, 8),
+    profile_case(LightingProfileSourceKind::Area, 120, 90, 8, 8),
+    profile_case(LightingProfileSourceKind::Area, 240, 180, 4, 4),
 ];
 
-/// Runs the same point-light profiling matrix on any Bishop graphics backend.
+/// Runs the same direct-light profiling matrix on any Bishop graphics backend.
 pub fn run_lighting_profile<C, F>(
     context: &mut C,
     mut now_ms: F,
@@ -59,12 +104,47 @@ where
 }
 
 const fn profile_case(
+    source_kind: LightingProfileSourceKind,
     target_width: u32,
     target_height: u32,
     light_count: usize,
     occluder_count: usize,
 ) -> LightingProfileCase {
-    LightingProfileCase { target_width, target_height, light_count, occluder_count }
+    LightingProfileCase { source_kind, target_width, target_height, light_count, occluder_count }
+}
+
+fn profile_geometry(source_kind: LightingProfileSourceKind, x: f32, y: f32) -> LightPassGeometry {
+    match source_kind {
+        LightingProfileSourceKind::Point => LightPassGeometry::Point {
+            center: [x, y],
+            radius: 64.0,
+            attenuation: 1.0,
+        },
+        LightingProfileSourceKind::Spot => LightPassGeometry::Spot {
+            origin: [x, y],
+            direction: [1.0, 0.0],
+            range: 64.0,
+            attenuation: 1.0,
+            inner_angle_radians: 0.35,
+            outer_angle_radians: 0.7,
+        },
+        LightingProfileSourceKind::Directional => LightPassGeometry::Spot {
+            origin: [x, y],
+            direction: [1.0, 0.0],
+            range: 64.0,
+            attenuation: 1.0,
+            inner_angle_radians: 0.35,
+            outer_angle_radians: 0.7,
+        },
+        LightingProfileSourceKind::Area => LightPassGeometry::Area {
+            center: [x, y],
+            width: 16.0,
+            height: 16.0,
+            rotation_radians: 0.0,
+            range: 64.0,
+            attenuation: 1.0,
+        },
+    }
 }
 
 fn profile_lighting_case<C, F>(
@@ -125,23 +205,31 @@ where
         for index in 0..case.light_count {
             let x = (index + 1) as f32 * case.target_width as f32
                 / (case.light_count + 1) as f32;
-            let params = PointLightPassParams {
-                center: [x, case.target_height as f32 * 0.5],
+            let geometry = profile_geometry(
+                case.source_kind,
+                x,
+                case.target_height as f32 * 0.5,
+            );
+            let params = LightPassParams {
+                geometry,
                 color: [1.0, 0.9, 0.7],
                 intensity: 1.0,
-                radius: 64.0,
-                attenuation: 1.0,
                 pixelated: false,
                 pixel_size: 1.0,
                 pixel_grid_origin: [0.0, 0.0],
             };
-            context.apply_point_light_visibility_mask(&coverage, &visibility, params)?;
+            context.apply_light_visibility_mask(&coverage, &visibility, geometry)?;
             let (source, destination) = if source_is_a {
                 (&illumination_a, &illumination_b)
             } else {
                 (&illumination_b, &illumination_a)
             };
-            context.apply_point_light_pass(source, destination, Some(&visibility), params)?;
+            context.apply_light_pass(
+                source,
+                destination,
+                Some(&visibility),
+                params,
+            )?;
             source_is_a = !source_is_a;
         }
         let illumination = if source_is_a { &illumination_a } else { &illumination_b };
@@ -157,13 +245,20 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{LIGHTING_PROFILE_CASES, LightingProfileCase};
+    use std::collections::BTreeSet;
+
+    use super::{
+        LIGHTING_PROFILE_CASES, LightingProfileCase, LightingProfileSourceKind,
+    };
 
     #[test]
     fn lighting_profile_cases_cover_increasing_light_and_occluder_counts() {
         let baseline = LIGHTING_PROFILE_CASES
             .iter()
-            .filter(|case| (case.target_width, case.target_height) == (120, 90))
+            .filter(|case| {
+                case.source_kind == LightingProfileSourceKind::Point
+                    && (case.target_width, case.target_height) == (120, 90)
+            })
             .map(|case| (case.light_count, case.occluder_count))
             .collect::<Vec<_>>();
 
@@ -184,8 +279,28 @@ mod tests {
     }
 
     #[test]
+    fn lighting_profile_cases_cover_all_direct_light_sources() {
+        let sources = LIGHTING_PROFILE_CASES
+            .iter()
+            .map(|case| case.source_kind)
+            .collect::<BTreeSet<_>>();
+
+        assert_eq!(
+            sources,
+            BTreeSet::from([
+                LightingProfileSourceKind::Point,
+                LightingProfileSourceKind::Spot,
+                LightingProfileSourceKind::Directional,
+                LightingProfileSourceKind::Area,
+            ])
+        );
+        assert_eq!(LIGHTING_PROFILE_CASES.len(), 40);
+    }
+
+    #[test]
     fn lighting_profile_cases_include_a_larger_target() {
         assert!(LIGHTING_PROFILE_CASES.contains(&LightingProfileCase {
+            source_kind: LightingProfileSourceKind::Point,
             target_width: 240,
             target_height: 180,
             light_count: 4,

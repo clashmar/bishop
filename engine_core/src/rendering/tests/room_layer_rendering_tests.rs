@@ -1,8 +1,8 @@
 use super::{
-    LayerLightingBuffer, LightingFailure, LightingFallback, PointLightFailureAction,
+    LayerLightingBuffer, LightingFailure, LightingFallback, LightFailureAction,
     LightSourceId, LightSourceKind, RoomLightingContribution, GlowPassParams, GlowVisual,
     RoutedGlow, RoutedLight, RoutedLightKind, alternate_lighting_buffer,
-    build_room_lighting_plan, fallback_for_lighting_failure, point_light_failure_action,
+    build_room_lighting_plan, fallback_for_lighting_failure, light_failure_action,
     route_occluders_to_lights,
 };
 use crate::ecs::{Ecs, Entity, LightSettings, LightingLayerScope, ShadowSettings};
@@ -111,6 +111,40 @@ fn room_lighting_plan_routes_visible_lights_to_flat_background() {
         front_only_plan[1].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
         vec![front_owning],
         "the owning-layer scope remains unchanged for the front layer",
+    );
+}
+
+#[test]
+fn room_lighting_plan_routes_directional_lights_to_background_and_authored_layer() {
+    let mut ecs = Ecs::default();
+    let directional_entity = new_entity(&mut ecs);
+    let directional_light = RoutedLight {
+        kind: RoutedLightKind::Directional {
+            origin: bishop::prelude::Vec2::ZERO,
+            direction: bishop::prelude::Vec2::X,
+            range: 64.0,
+            attenuation: 1.0,
+            inner_angle_radians: 20.0_f32.to_radians(),
+            outer_angle_radians: 40.0_f32.to_radians(),
+        },
+        ..routed_light(
+            directional_entity,
+            RoomLayer::Front,
+            LightingLayerScope::OwningLayer,
+        )
+    };
+
+    let plan = build_room_lighting_plan(&[RoomLayer::Front], &[directional_light], &[], false);
+
+    assert_eq!(
+        plan[0].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        vec![directional_entity],
+        "background contribution receives visible directional sources",
+    );
+    assert_eq!(
+        plan[1].lights.iter().map(|light| light.entity).collect::<Vec<_>>(),
+        vec![directional_entity],
+        "directional source also reaches its authored layer",
     );
 }
 
@@ -326,9 +360,9 @@ fn failed_shadowed_light_preserves_ambient_and_allows_later_valid_lights() {
     let mut illumination = LayerLightingBuffer::A;
     let mut lighting_aborted = false;
 
-    match point_light_failure_action(true) {
-        PointLightFailureAction::SkipLight => {}
-        PointLightFailureAction::AbortLighting => lighting_aborted = true,
+    match light_failure_action(true) {
+        LightFailureAction::SkipLight => {}
+        LightFailureAction::AbortLighting => lighting_aborted = true,
     }
     assert_eq!(illumination, LayerLightingBuffer::A, "failed shadow pass leaves ambient unchanged");
 
@@ -340,8 +374,8 @@ fn failed_shadowed_light_preserves_ambient_and_allows_later_valid_lights() {
 #[test]
 fn failed_unshadowed_light_retains_existing_lighting_fallback() {
     assert_eq!(
-        point_light_failure_action(false),
-        PointLightFailureAction::AbortLighting,
+        light_failure_action(false),
+        LightFailureAction::AbortLighting,
     );
 }
 

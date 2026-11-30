@@ -226,13 +226,13 @@ impl RenderSystem {
         Ok(LayerLightingBuffer::A)
     }
 
-    pub(crate) fn apply_point_light<C: BishopContext>(
+    pub(crate) fn apply_light<C: BishopContext>(
         &self,
         ctx: &mut C,
         contribution: RoomLightingContribution,
         source: LayerLightingBuffer,
         visibility_mask: Option<&BishopRenderTarget>,
-        params: PointLightPassParams,
+        params: LightPassParams,
     ) -> Result<LayerLightingBuffer, String> {
         let Some(targets) = self.contribution_targets.get(&contribution) else {
             return Err(format!("missing lighting targets for {contribution:?}"));
@@ -247,7 +247,12 @@ impl RenderSystem {
             }
             _ => unreachable!("lighting ping-pong buffers must differ"),
         };
-        ctx.apply_point_light_pass(source_target, destination_target, visibility_mask, params)?;
+        ctx.apply_light_pass(
+            source_target,
+            destination_target,
+            visibility_mask,
+            params,
+        )?;
         Ok(destination)
     }
 
@@ -255,7 +260,7 @@ impl RenderSystem {
         &self,
         ctx: &mut C,
         contribution: RoomLightingContribution,
-        params: PointLightPassParams,
+        geometry: LightPassGeometry,
         draw_occluders: F,
     ) -> Result<&BishopRenderTarget, String>
     where
@@ -276,7 +281,7 @@ impl RenderSystem {
         let draw_result = draw_occluders(ctx);
         ctx.end_render_to_target();
         draw_result?;
-        ctx.apply_point_light_visibility_mask(mask, &targets.composite, params)?;
+        ctx.apply_light_visibility_mask(mask, &targets.composite, geometry)?;
         Ok(&targets.composite)
     }
 
@@ -291,7 +296,7 @@ impl RenderSystem {
             .insert((contribution, light))
         {
             crate::omni_warn!(
-                "point_light_visibility_mask_failed light={light:?} contribution={contribution:?}: {detail}; affected light skipped",
+                "light_visibility_mask_failed light={light:?} contribution={contribution:?}: {detail}; affected light skipped",
             );
         }
     }

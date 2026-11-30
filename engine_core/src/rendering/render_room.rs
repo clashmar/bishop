@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use bishop::prelude::{
-    AmbientPassParams, BishopContext, Camera2D, Color, PointLightPassParams, Rect, Vec2, Vec3,
+    AmbientPassParams, BishopContext, Camera2D, Color, LightPassGeometry, Rect, Vec2, Vec3,
 };
 use crate::assets::SpriteManager;
 use crate::ecs::{Ecs, Entity, LayerDoor, LightStyle, Shape2D};
@@ -412,15 +412,38 @@ impl RoomSceneDrawContext<'_, '_> {
         &mut self,
         ctx: &mut C,
         occluders: &[RoutedOccluder],
-        light: PointLightPassParams,
+        geometry: LightPassGeometry,
     ) -> Result<(), String> {
         ctx.set_camera(self.render_cam);
-        let light_bounds = Rect::new(
-            light.center[0] - light.radius,
-            light.center[1] - light.radius,
-            light.radius * 2.0,
-            light.radius * 2.0,
-        );
+        let light_bounds = match geometry {
+            LightPassGeometry::Point { center, radius, .. } => Rect::new(
+                center[0] - radius,
+                center[1] - radius,
+                radius * 2.0,
+                radius * 2.0,
+            ),
+            LightPassGeometry::Spot { origin, range, .. } => Rect::new(
+                origin[0] - range,
+                origin[1] - range,
+                range * 2.0,
+                range * 2.0,
+            ),
+            LightPassGeometry::Area {
+                center,
+                width,
+                height,
+                range,
+                ..
+            } => {
+                let radius = range + (width * width + height * height).sqrt() * 0.5;
+                Rect::new(
+                    center[0] - radius,
+                    center[1] - radius,
+                    radius * 2.0,
+                    radius * 2.0,
+                )
+            }
+        };
 
         for occluder in occluders {
             let world_bounds = occluder

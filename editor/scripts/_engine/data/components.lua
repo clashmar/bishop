@@ -71,6 +71,10 @@
 
 ---@class DirectionalLight
 ---@field direction vec2
+---@field range number
+---@field attenuation number
+---@field inner_angle_degrees number
+---@field outer_angle_degrees number
 ---@field settings LightSettings
 ---@field shadow ShadowSettings
 

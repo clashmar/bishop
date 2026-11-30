@@ -32,7 +32,15 @@ pub(crate) fn field_rect_with_label_width(rect: Rect, y: f32, label_width: f32) 
 }
 
 pub(crate) fn numeric_slider_rects(rect: Rect, y: f32) -> (Rect, Rect) {
-    let field = field_rect(rect, y);
+    numeric_slider_rects_with_label_width(rect, y, LABEL_WIDTH)
+}
+
+pub(crate) fn numeric_slider_rects_with_label_width(
+    rect: Rect,
+    y: f32,
+    label_width: f32,
+) -> (Rect, Rect) {
+    let field = field_rect_with_label_width(rect, y, label_width);
     let input_width = NUMERIC_INPUT_WIDTH.min((field.w - NUMERIC_SLIDER_GAP).max(0.0));
     let input = Rect::new(field.x, y, input_width, FIELD_HEIGHT);
     let slider_x = input.x + input.w + NUMERIC_SLIDER_GAP;
@@ -56,8 +64,35 @@ pub(crate) fn draw_float_slider(
     max: f32,
     decimal_places: u32,
 ) -> (f32, bool) {
+    draw_float_slider_with_label_width(
+        ctx,
+        blocked,
+        rect,
+        y,
+        input_id,
+        slider_id,
+        current,
+        max,
+        decimal_places,
+        LABEL_WIDTH,
+    )
+}
+
+pub(crate) fn draw_float_slider_with_label_width(
+    ctx: &mut WgpuContext,
+    blocked: bool,
+    rect: Rect,
+    y: f32,
+    input_id: WidgetId,
+    slider_id: WidgetId,
+    current: f32,
+    max: f32,
+    decimal_places: u32,
+    label_width: f32,
+) -> (f32, bool) {
     let current = normalized_slider_value(current, 0.0, max, decimal_places);
-    let (input_rect, slider_rect) = numeric_slider_rects(rect, y);
+    let (input_rect, slider_rect) =
+        numeric_slider_rects_with_label_width(rect, y, label_width);
     let (typed, input_commit) = NumberInput::new(input_id, input_rect, current)
         .min(0.0)
         .max(max)
@@ -118,27 +153,6 @@ pub(crate) fn draw_integer_slider(
         current
     };
     (value.clamp(min, max), input_changed || slider_changed)
-}
-
-pub(crate) fn draw_nonnegative_float_input(
-    ctx: &mut WgpuContext,
-    blocked: bool,
-    rect: Rect,
-    y: f32,
-    input_id: WidgetId,
-    current: f32,
-) -> (f32, bool) {
-    let current = if current.is_finite() { current.max(0.0) } else { 0.0 };
-    let (value, commit) = NumberInput::new(input_id, field_rect(rect, y), current)
-        .min(0.0)
-        .blocked(blocked)
-        .show(ctx);
-    let active = input_active(commit);
-    if active && value.is_finite() {
-        (value.max(0.0), true)
-    } else {
-        (current, false)
-    }
 }
 
 pub(crate) fn draw_vector2_input(
@@ -203,7 +217,7 @@ pub(crate) fn normalized_slider_value(
 
 #[cfg(test)]
 mod tests {
-    use super::{numeric_slider_rects, normalized_slider_value};
+    use super::{numeric_slider_rects, numeric_slider_rects_with_label_width, normalized_slider_value};
     use bishop::prelude::Rect;
 
     #[test]
@@ -212,6 +226,18 @@ mod tests {
 
         assert_eq!(input, Rect::new(110.0, 45.0, 72.0, 30.0));
         assert_eq!(slider, Rect::new(190.0, 45.0, 120.0, 30.0));
+    }
+
+    #[test]
+    fn numeric_slider_rects_reserve_space_for_a_long_label() {
+        let (input, slider) = numeric_slider_rects_with_label_width(
+            Rect::new(10.0, 20.0, 300.0, 30.0),
+            45.0,
+            140.0,
+        );
+
+        assert_eq!(input, Rect::new(150.0, 45.0, 72.0, 30.0));
+        assert_eq!(slider, Rect::new(230.0, 45.0, 80.0, 30.0));
     }
 
     #[test]

@@ -1,12 +1,14 @@
 //! Separate authored-frame proof: fetch Demo assets, draw entirely through Bishop WebGL2.
 
+mod area_light;
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use bishop::camera::{Camera, Camera2D};
 use bishop::draw::{Draw, DrawTextureParams};
 use bishop::material::lighting_profile::{run_lighting_profile, LightingProfileMeasurement};
-use bishop::material::{AmbientPassParams, PointLightPassParams, RenderOps};
+use bishop::material::{AmbientPassParams, LightPassGeometry, LightPassParams, RenderOps};
 use bishop::text::{Text, TextParams};
 use bishop::texture::TextureLoader;
 use bishop::types::{Color, Rect, Vec2};
@@ -133,7 +135,7 @@ fn draw_authored_frame(
     let profile_results = run_lighting_profile(&mut context, crate::emscripten::now_ms)?;
     context.begin_render_to_target(&target);
     context.set_default_camera();
-    context.draw_render_target(&occlusion_proof, 0.0, 58.0, 120.0, 32.0);
+    context.draw_render_target(&occlusion_proof, 0.0, 42.0, 120.0, 48.0);
     context.end_render_to_target();
 
     context.set_default_camera();
@@ -153,10 +155,15 @@ fn draw_authored_frame(
     Ok((context, frame, measured.width, profile_results))
 }
 
+fn pixel_luminance(pixel: [u8; 4]) -> u16 {
+    pixel[0] as u16 + pixel[1] as u16 + pixel[2] as u16
+}
+
 fn print_profile_measurement(measurement: LightingProfileMeasurement) {
     let case = measurement.case;
     println!(
-        "BISHOP_LIGHT_PROFILE backend=webgl2 width={} height={} lights={} occluders={} median_cpu_submit_ms={:.3}",
+        "BISHOP_LIGHT_PROFILE backend=webgl2 source={:?} width={} height={} lights={} occluders={} median_cpu_submit_ms={:.3}",
+        case.source_kind,
         case.target_width,
         case.target_height,
         case.light_count,
@@ -171,8 +178,10 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
     let visibility = context.create_drawable_render_target(120, 32);
     let illumination_a = context.create_drawable_render_target(120, 32);
     let unshadowed_illumination = context.create_drawable_render_target(120, 32);
-    let illumination_b = context.create_drawable_render_target(120, 32);
-    let output = context.create_drawable_render_target(120, 32);
+    let shadowed_illumination = context.create_drawable_render_target(120, 32);
+    let unshadowed_output = context.create_drawable_render_target(120, 32);
+    let shadowed_output = context.create_drawable_render_target(120, 32);
+    let proof = context.create_drawable_render_target(120, 48);
 
     context.begin_render_to_target(&albedo);
     context.clear_background(Color::rgb(0.18, 0.18, 0.18));
@@ -193,20 +202,149 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
             darkness: 0.0,
         },
     )?;
-    let params = PointLightPassParams {
-        center: [16.0, 16.0],
+    let geometries = [
+        LightPassGeometry::Point {
+            center: [16.0, 16.0],
+            radius: 100.0,
+            attenuation: 1.0,
+        },
+        LightPassGeometry::Spot {
+            origin: [16.0, 16.0],
+            direction: [1.0, 0.0],
+            range: 100.0,
+            attenuation: 1.0,
+            inner_angle_radians: 0.4,
+            outer_angle_radians: 0.8,
+        },
+        LightPassGeometry::Spot {
+            origin: [16.0, 16.0],
+            direction: [1.0, 0.0],
+            range: 80.0,
+            attenuation: 1.0,
+            inner_angle_radians: 0.35,
+            outer_angle_radians: 0.70,
+        },
+        LightPassGeometry::Area {
+            center: [16.0, 16.0],
+            width: 16.0,
+            height: 12.0,
+            rotation_radians: 0.0,
+            range: 100.0,
+            attenuation: 1.0,
+        },
+    ];
+    context.begin_render_to_target(&proof);
+    context.clear_background(Color::BLACK);
+    context.end_render_to_target();
+    let mut point_visibility_pixels = None;
+    for (index, geometry) in geometries.into_iter().enumerate() {
+        let params = LightPassParams {
+            geometry,
+            color: [1.0, 1.0, 1.0],
+            intensity: 2.0,
+            pixelated: false,
+            pixel_size: 1.0,
+            pixel_grid_origin: [0.0, 0.0],
+        };
+        context.apply_light_pass(
+            &illumination_a,
+            &unshadowed_illumination,
+            None,
+            params,
+        )?;
+        context.composite_lighting_pass(&albedo, &unshadowed_illumination, &unshadowed_output)?;
+        context.apply_light_visibility_mask(&coverage, &visibility, geometry)?;
+        context.apply_light_pass(
+            &illumination_a,
+            &shadowed_illumination,
+            Some(&visibility),
+            params,
+        )?;
+        context.composite_lighting_pass(&albedo, &shadowed_illumination, &shadowed_output)?;
+        if index == 0 {
+            point_visibility_pixels = Some((
+                context.read_render_target_pixel(&unshadowed_output, 60, 16)?,
+                context.read_render_target_pixel(&shadowed_output, 60, 16)?,
+            ));
+        }
+        context.begin_render_to_target(&proof);
+        context.set_default_camera();
+        context.draw_render_target(&unshadowed_output, index as f32 * 30.0, 0.0, 30.0, 16.0);
+        context.draw_render_target(&shadowed_output, index as f32 * 30.0, 16.0, 30.0, 16.0);
+        context.end_render_to_target();
+    }
+
+    area_light::render(context, &albedo, &illumination_a, &proof)?;
+
+    let beam_forward = LightPassParams {
+        geometry: LightPassGeometry::Spot {
+            origin: [16.0, 16.0],
+            direction: [1.0, 0.0],
+            range: 80.0,
+            attenuation: 1.0,
+            inner_angle_radians: 0.35,
+            outer_angle_radians: 0.70,
+        },
         color: [1.0, 1.0, 1.0],
-        intensity: 2.0,
-        radius: 100.0,
-        attenuation: 1.0,
+        intensity: 4.0,
         pixelated: false,
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
     };
-    context.apply_point_light_pass(&illumination_a, &unshadowed_illumination, None, params)?;
-    context.apply_point_light_visibility_mask(&coverage, &visibility, params)?;
-    context.apply_point_light_pass(&illumination_a, &illumination_b, Some(&visibility), params)?;
-    context.composite_lighting_pass(&albedo, &illumination_b, &output)?;
-    println!("BISHOP_WEBGL_OCCLUSION_OK blocked and visible regions rendered; unmasked pass executed");
-    Ok(output)
+    let beam_reverse = LightPassParams {
+        geometry: LightPassGeometry::Spot {
+            origin: [16.0, 16.0],
+            direction: [-1.0, 0.0],
+            range: 80.0,
+            attenuation: 1.0,
+            inner_angle_radians: 0.35,
+            outer_angle_radians: 0.70,
+        },
+        ..beam_forward
+    };
+    let beam_illumination = context.create_drawable_render_target(120, 32);
+    let beam_output = context.create_drawable_render_target(120, 32);
+    let reverse_illumination = context.create_drawable_render_target(120, 32);
+    let reverse_output = context.create_drawable_render_target(120, 32);
+    let beam_visibility = context.create_drawable_render_target(120, 32);
+    let beam_shadowed_illumination = context.create_drawable_render_target(120, 32);
+    let beam_shadowed_output = context.create_drawable_render_target(120, 32);
+
+    context.apply_light_pass(&illumination_a, &beam_illumination, None, beam_forward)?;
+    context.composite_lighting_pass(&albedo, &beam_illumination, &beam_output)?;
+    context.apply_light_pass(&illumination_a, &reverse_illumination, None, beam_reverse)?;
+    context.composite_lighting_pass(&albedo, &reverse_illumination, &reverse_output)?;
+    context.apply_light_visibility_mask(&coverage, &beam_visibility, beam_forward.geometry)?;
+    context.apply_light_pass(
+        &illumination_a,
+        &beam_shadowed_illumination,
+        Some(&beam_visibility),
+        beam_forward,
+    )?;
+    context.composite_lighting_pass(&albedo, &beam_shadowed_illumination, &beam_shadowed_output)?;
+
+    let opaque_background = context.read_render_target_pixel(&albedo, 70, 16)?;
+    let beam_lit = context.read_render_target_pixel(&beam_output, 70, 16)?;
+    let beam_outside_cone = context.read_render_target_pixel(&beam_output, 40, 0)?;
+    let beam_out_of_range = context.read_render_target_pixel(&beam_output, 110, 16)?;
+    let reverse_left = context.read_render_target_pixel(&reverse_output, 0, 16)?;
+    let reverse_right = context.read_render_target_pixel(&reverse_output, 50, 16)?;
+    let beam_shadowed = context.read_render_target_pixel(&beam_shadowed_output, 70, 16)?;
+    let (point_unshadowed, point_shadowed) = point_visibility_pixels
+        .ok_or_else(|| "point visibility proof did not render".to_owned())?;
+    if opaque_background[3] == 0
+        || pixel_luminance(beam_lit) <= pixel_luminance(opaque_background)
+        || pixel_luminance(beam_lit) <= pixel_luminance(beam_outside_cone)
+        || pixel_luminance(beam_lit) <= pixel_luminance(beam_out_of_range)
+        || pixel_luminance(reverse_left) <= pixel_luminance(reverse_right)
+        || pixel_luminance(beam_lit) <= pixel_luminance(beam_shadowed)
+        || pixel_luminance(point_unshadowed) <= pixel_luminance(point_shadowed)
+    {
+        return Err(format!(
+            "directional beam proof failed (no normals): background={opaque_background:?}, lit={beam_lit:?}, cone={beam_outside_cone:?}, range={beam_out_of_range:?}, reverse=({reverse_left:?}, {reverse_right:?}), shadow={beam_shadowed:?}, point_shadow=({point_unshadowed:?}, {point_shadowed:?})",
+        ));
+    }
+    println!("BISHOP_WEBGL_LIGHT_PASS_OK kinds=point,spot,directional-beam,area cases=visible,occluded");
+    println!("BISHOP_WEBGL_DIRECTIONAL_BEAM_OK cases=background,rotated,range,cone,occluded no_normals=true");
+    Ok(proof)
 }

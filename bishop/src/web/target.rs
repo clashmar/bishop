@@ -19,7 +19,7 @@ use glow::HasContext;
 #[cfg(target_os = "emscripten")]
 use super::gl_context::{GlContext, WebContext};
 #[cfg(target_os = "emscripten")]
-use crate::material::{AmbientPassParams, EmissionPassParams, PointLightPassParams, RenderOps};
+use crate::material::{AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams, RenderOps};
 #[cfg(target_os = "emscripten")]
 use crate::types::Color;
 
@@ -283,23 +283,29 @@ impl RenderOps for WebContext {
         WebContext::apply_emission_pass(self, source_mask, illumination, destination, params)
     }
 
-    fn apply_point_light_visibility_mask(
+    fn apply_light_visibility_mask(
         &mut self,
         occluders: &WebRenderTarget,
         destination: &WebRenderTarget,
-        params: PointLightPassParams,
+        geometry: LightPassGeometry,
     ) -> Result<(), String> {
-        WebContext::apply_point_light_visibility_mask(self, occluders, destination, params)
+        WebContext::apply_light_visibility_mask(self, occluders, destination, geometry)
     }
 
-    fn apply_point_light_pass(
+    fn apply_light_pass(
         &mut self,
         source: &WebRenderTarget,
         destination: &WebRenderTarget,
         visibility_mask: Option<&WebRenderTarget>,
-        params: PointLightPassParams,
+        params: LightPassParams,
     ) -> Result<(), String> {
-        WebContext::apply_point_light_pass(self, source, destination, visibility_mask, params)
+        WebContext::apply_light_pass(
+            self,
+            source,
+            destination,
+            visibility_mask,
+            params,
+        )
     }
 
     fn composite_lighting_pass(

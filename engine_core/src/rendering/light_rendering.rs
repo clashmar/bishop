@@ -1,4 +1,4 @@
-use bishop::prelude::{BishopContext, Camera2D, PointLightPassParams, Vec2};
+use bishop::prelude::{BishopContext, Camera2D, LightPassGeometry, LightPassParams, Vec2};
 
 use crate::ecs::{LightSettings, LightStyle};
 use crate::rendering::lighting::{
@@ -7,8 +7,8 @@ use crate::rendering::lighting::{
 use crate::rendering::render_system_wgpu::RenderSystem;
 use crate::rendering::room_layer_draw::CollectedRoomLayerMaps;
 use crate::rendering::room_layer_rendering::{
-    ContributionLightingPlan, LayerLightingBuffer, LightSourceId, PointLightFailureAction,
-    RoutedLight, RoutedLightKind, RoutedOccluder, point_light_failure_action,
+    ContributionLightingPlan, LayerLightingBuffer, LightSourceId, LightFailureAction,
+    RoutedLight, RoutedLightKind, RoutedOccluder, light_failure_action,
 };
 use crate::worlds::RoomLayer;
 
@@ -139,20 +139,30 @@ fn route_light_kind(
                 outer_angle_radians: light.outer_angle_degrees.to_radians(),
             })
         }
-        CollectedLightSource::Directional { light, direction } => {
+        CollectedLightSource::Directional { light, origin, direction } => {
             let mut validated = *light;
             validated.settings = settings;
             if validated.validate().is_err() {
                 return None;
             }
-            Some(RoutedLightKind::Directional {
-                direction: world_direction_to_screen(
-                    camera,
-                    direction,
-                    target_width,
-                    target_height,
-                )?,
-            })
+            let screen_origin = camera.world_to_screen(origin, target_width, target_height);
+            let screen_direction = world_direction_to_screen(
+                camera,
+                direction,
+                target_width,
+                target_height,
+            )?;
+            let range = world_to_target_scale * light.range;
+            (screen_origin.is_finite() && range.is_finite()).then_some(
+                RoutedLightKind::Directional {
+                    origin: screen_origin,
+                    direction: screen_direction,
+                    range,
+                    attenuation: light.attenuation,
+                    inner_angle_radians: light.inner_angle_degrees.to_radians(),
+                    outer_angle_radians: light.outer_angle_degrees.to_radians(),
+                },
+            )
         }
         CollectedLightSource::Area { light, center } => {
             let mut validated = *light;
@@ -217,23 +227,17 @@ pub(super) fn apply_routed_lights<C, F>(
 ) -> (LayerLightingBuffer, bool)
 where
     C: BishopContext,
-    F: FnMut(&mut C, &[RoutedOccluder], PointLightPassParams) -> Result<(), String>,
+    F: FnMut(&mut C, &[RoutedOccluder], LightPassGeometry) -> Result<(), String>,
 {
     let contribution = plan.contribution;
     let mut lighting_succeeded = true;
 
     for light in &plan.lights {
-        let RoutedLightKind::Point {
-            center,
-            radius,
-            attenuation,
-        } = light.kind
-        else {
-            continue;
-        };
-        if radius <= 0.0 || light.settings.intensity <= 0.0 {
+        if !light_has_contribution(light.kind) || light.settings.intensity <= 0.0 {
             continue;
         }
+        let geometry = light_pass_geometry(light.kind);
+        let params = light_pass_params(*light);
 
         let visibility_mask = if let Some(occlusion_set) = plan
             .occlusion_set_for_light(LightSourceId {
@@ -242,9 +246,8 @@ where
             })
             .filter(|set| !set.occluders.is_empty())
         {
-            let params = point_pass_params(*light, center, radius, attenuation);
-            match render_system.draw_visibility_mask(ctx, contribution, params, |ctx| {
-                draw_occluders(ctx, &occlusion_set.occluders, params)
+            match render_system.draw_visibility_mask(ctx, contribution, geometry, |ctx| {
+                draw_occluders(ctx, &occlusion_set.occluders, geometry)
             }) {
                 Ok(mask) => Some(mask),
                 Err(error) => {
@@ -259,10 +262,9 @@ where
         } else {
             None
         };
-        let params = point_pass_params(*light, center, radius, attenuation);
         let (pass_result, used_visibility_mask) = {
             let used_visibility_mask = visibility_mask.is_some();
-            let result = render_system.apply_point_light(
+            let result = render_system.apply_light(
                 ctx,
                 contribution,
                 illumination_source,
@@ -273,15 +275,15 @@ where
         };
         match pass_result {
             Ok(next_source) => illumination_source = next_source,
-            Err(error) => match point_light_failure_action(used_visibility_mask) {
-                PointLightFailureAction::SkipLight => {
+            Err(error) => match light_failure_action(used_visibility_mask) {
+                LightFailureAction::SkipLight => {
                     render_system.report_visibility_mask_failure(
                         contribution,
                         light.entity,
                         &error,
                     );
                 }
-                PointLightFailureAction::AbortLighting => {
+                LightFailureAction::AbortLighting => {
                     RenderSystem::report_pass_failure(&error);
                     lighting_succeeded = false;
                     break;
@@ -293,24 +295,116 @@ where
     (illumination_source, lighting_succeeded)
 }
 
-fn point_pass_params(
-    light: RoutedLight,
-    center: Vec2,
-    radius: f32,
-    attenuation: f32,
-) -> PointLightPassParams {
-    PointLightPassParams {
-        center: [center.x, center.y],
+fn light_has_contribution(kind: RoutedLightKind) -> bool {
+    match kind {
+        RoutedLightKind::Point { radius, .. }
+        | RoutedLightKind::Spot { range: radius, .. }
+        | RoutedLightKind::Area { range: radius, .. } => radius > 0.0,
+        RoutedLightKind::Directional { range, .. } => range > 0.0,
+    }
+}
+
+fn light_pass_geometry(kind: RoutedLightKind) -> LightPassGeometry {
+    match kind {
+        RoutedLightKind::Point {
+            center,
+            radius,
+            attenuation,
+        } => LightPassGeometry::Point {
+            center: [center.x, center.y],
+            radius,
+            attenuation,
+        },
+        RoutedLightKind::Spot {
+            origin,
+            direction,
+            range,
+            attenuation,
+            inner_angle_radians,
+            outer_angle_radians,
+        } => LightPassGeometry::Spot {
+            origin: [origin.x, origin.y],
+            direction: [direction.x, direction.y],
+            range,
+            attenuation,
+            inner_angle_radians,
+            outer_angle_radians,
+        },
+        RoutedLightKind::Directional {
+            origin,
+            direction,
+            range,
+            attenuation,
+            inner_angle_radians,
+            outer_angle_radians,
+        } => LightPassGeometry::Spot {
+            origin: [origin.x, origin.y],
+            direction: [direction.x, direction.y],
+            range,
+            attenuation,
+            inner_angle_radians,
+            outer_angle_radians,
+        },
+        RoutedLightKind::Area {
+            center,
+            width,
+            height,
+            rotation_radians,
+            range,
+            attenuation,
+        } => LightPassGeometry::Area {
+            center: [center.x, center.y],
+            width,
+            height,
+            rotation_radians,
+            range,
+            attenuation,
+        },
+    }
+}
+
+fn light_pass_params(light: RoutedLight) -> LightPassParams {
+    LightPassParams {
+        geometry: light_pass_geometry(light.kind),
         color: [
             light.settings.color.x,
             light.settings.color.y,
             light.settings.color.z,
         ],
         intensity: light.settings.intensity,
-        radius,
-        attenuation,
         pixelated: light.settings.style == LightStyle::Pixel,
         pixel_size: light.pixel_size,
         pixel_grid_origin: light.pixel_grid_origin,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::light_pass_geometry;
+    use crate::rendering::room_layer_rendering::RoutedLightKind;
+    use bishop::prelude::{LightPassGeometry, Vec2};
+
+    #[test]
+    fn directional_light_routes_as_positioned_spot_geometry() {
+        let geometry = light_pass_geometry(RoutedLightKind::Directional {
+            origin: Vec2::new(12.0, 18.0),
+            direction: Vec2::new(0.0, 1.0),
+            range: 96.0,
+            attenuation: 1.5,
+            inner_angle_radians: 0.25,
+            outer_angle_radians: 0.75,
+        });
+
+        assert_eq!(
+            geometry,
+            LightPassGeometry::Spot {
+                origin: [12.0, 18.0],
+                direction: [0.0, 1.0],
+                range: 96.0,
+                attenuation: 1.5,
+                inner_angle_radians: 0.25,
+                outer_angle_radians: 0.75,
+            },
+        );
     }
 }

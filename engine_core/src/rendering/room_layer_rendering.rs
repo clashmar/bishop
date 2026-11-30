@@ -25,18 +25,16 @@ pub(crate) enum LightingFailure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PointLightFailureAction {
+pub(crate) enum LightFailureAction {
     SkipLight,
     AbortLighting,
 }
 
-pub(crate) fn point_light_failure_action(
-    has_visibility_mask: bool,
-) -> PointLightFailureAction {
+pub(crate) fn light_failure_action(has_visibility_mask: bool) -> LightFailureAction {
     if has_visibility_mask {
-        PointLightFailureAction::SkipLight
+        LightFailureAction::SkipLight
     } else {
-        PointLightFailureAction::AbortLighting
+        LightFailureAction::AbortLighting
     }
 }
 
@@ -106,7 +104,12 @@ pub(crate) enum RoutedLightKind {
         outer_angle_radians: f32,
     },
     Directional {
+        origin: Vec2,
         direction: Vec2,
+        range: f32,
+        attenuation: f32,
+        inner_angle_radians: f32,
+        outer_angle_radians: f32,
     },
     Area {
         center: Vec2,
@@ -216,19 +219,20 @@ pub(crate) fn build_room_lighting_plan(
     visible_glows.sort_by_key(|glow| glow.entity);
 
     let mut plan = Vec::with_capacity(visible_layers.len() + 1);
-    // The room background has no Front/Back owner layer, so all visible-room lights illuminate it
+    let background_lights = visible_lights.iter().copied().collect::<Vec<_>>();
+    let background_occlusion_sets = background_lights
+        .iter()
+        .map(|light| LightOcclusionSet {
+            light: light.id(),
+            softness: light.shadow.softness,
+            occluders: Vec::new(),
+        })
+        .collect();
     plan.push(ContributionLightingPlan {
         contribution: RoomLightingContribution::Background,
-        lights: visible_lights.clone(),
+        lights: background_lights,
         glows: visible_glows.clone(),
-        occlusion_sets: visible_lights
-            .iter()
-            .map(|light| LightOcclusionSet {
-                light: light.id(),
-                softness: light.shadow.softness,
-                occluders: Vec::new(),
-            })
-            .collect(),
+        occlusion_sets: background_occlusion_sets,
     });
 
     for &target_layer in visible_layers {

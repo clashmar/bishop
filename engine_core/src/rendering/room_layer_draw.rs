@@ -359,7 +359,7 @@ pub(super) fn collect_interpolated_room_layer_maps_with_registry<'a>(
                 entry.lighting.collect_spot_light(entity, light, draw_pos);
             }
             if let Some(light) = directional_light_store.get(entity) {
-                entry.lighting.collect_directional_light(entity, light);
+                entry.lighting.collect_directional_light(entity, light, draw_pos);
             }
             if let Some(light) = area_light_store.get(entity) {
                 entry.lighting.collect_area_light(entity, light, draw_pos);

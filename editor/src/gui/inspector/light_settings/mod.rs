@@ -5,12 +5,14 @@ use engine_core::ecs::components::{
     LightSettings, LightStyle, LightingLayerScope, ShadowSettings,
 };
 use crate::gui::field_layout::{
-    FIELD_GAP, FIELD_HEIGHT, LABEL_WIDTH, draw_float_slider, draw_integer_slider, draw_label,
-    draw_nonnegative_float_input, field_rect, field_rect_with_label_width, input_active,
+    FIELD_GAP, FIELD_HEIGHT, LABEL_WIDTH, draw_float_slider, draw_float_slider_with_label_width,
+    draw_integer_slider, draw_label, field_rect, field_rect_with_label_width, input_active,
 };
 use widgets::{ColorInput, ColorInputEdit, Dropdown, Widget, WidgetId};
 
 const INTENSITY_MAX: f32 = 20.0;
+const SHADOW_SOFTNESS_MAX: f32 = 32.0;
+const SHADOW_SOFTNESS_LABEL_WIDTH: f32 = LABEL_WIDTH + 44.0;
 const PIXEL_SIZE_MIN: i32 = 1;
 const PIXEL_SIZE_MAX: i32 = 16;
 
@@ -31,6 +33,7 @@ pub(crate) struct LightSettingsControls {
 #[derive(Default)]
 pub(crate) struct ShadowSettingsControls {
     softness_id: WidgetId,
+    softness_slider_id: WidgetId,
 }
 
 impl ShadowSettingsControls {
@@ -47,13 +50,17 @@ impl ShadowSettingsControls {
         settings: &mut ShadowSettings,
     ) -> bool {
         draw_label(ctx, "Shadow Softness:", rect, y);
-        let (softness, active) = draw_nonnegative_float_input(
+        let (softness, active) = draw_float_slider_with_label_width(
             ctx,
             blocked,
             rect,
             y,
             self.softness_id,
+            self.softness_slider_id,
             settings.softness,
+            SHADOW_SOFTNESS_MAX,
+            1,
+            SHADOW_SOFTNESS_LABEL_WIDTH,
         );
         if active {
             settings.softness = softness;

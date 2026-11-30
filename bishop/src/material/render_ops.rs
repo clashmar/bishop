@@ -13,19 +13,59 @@ pub struct AmbientPassParams {
     pub darkness: f32,
 }
 
-/// One point-light input for the fixed point-light pass.
+/// Screen-space geometry for one direct light and its visibility mask.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PointLightPassParams {
-    /// Light center in destination render-target pixel coordinates.
-    pub center: [f32; 2],
+pub enum LightPassGeometry {
+    /// Radial point source.
+    Point {
+        /// Light center in destination render-target pixel coordinates.
+        center: [f32; 2],
+        /// Light radius in destination render-target pixels.
+        radius: f32,
+        /// Radial falloff exponent.
+        attenuation: f32,
+    },
+    /// Cone-shaped spotlight.
+    Spot {
+        /// Light origin in destination render-target pixel coordinates.
+        origin: [f32; 2],
+        /// Normalized light-travel direction in screen coordinates.
+        direction: [f32; 2],
+        /// Light range in destination render-target pixels.
+        range: f32,
+        /// Radial falloff exponent.
+        attenuation: f32,
+        /// Full inner-cone angle in radians.
+        inner_angle_radians: f32,
+        /// Full outer-cone angle in radians.
+        outer_angle_radians: f32,
+    },
+    /// Rectangular emitter with an area-shaped footprint and sampled visibility.
+    Area {
+        /// Emitter center in destination render-target pixel coordinates.
+        center: [f32; 2],
+        /// Emitter width in destination render-target pixels.
+        width: f32,
+        /// Emitter height in destination render-target pixels.
+        height: f32,
+        /// Emitter rotation in screen-space radians.
+        rotation_radians: f32,
+        /// Light range in destination render-target pixels.
+        range: f32,
+        /// Radial falloff exponent.
+        attenuation: f32,
+    },
+}
+
+/// Common radiance and sampling settings for one direct-light pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightPassParams {
+    /// Source geometry in destination render-target pixels.
+    pub geometry: LightPassGeometry,
     /// Linear RGB light color.
     pub color: [f32; 3],
     /// Light intensity multiplier.
     pub intensity: f32,
-    /// Light radius in destination render-target pixels.
-    pub radius: f32,
-    /// Radial falloff exponent.
-    pub attenuation: f32,
     /// Quantize light falloff sampling to a pixel grid when enabled.
     pub pixelated: bool,
     /// Light-sampling grid spacing in destination render-target pixels.
@@ -63,7 +103,7 @@ pub fn emission_pass_targets_are_distinct<T>(
 }
 
 /// Returns whether a point-light pass uses distinct source, destination, and optional mask targets.
-pub fn point_light_pass_targets_are_distinct<T>(
+pub fn light_pass_targets_are_distinct<T>(
     visibility_mask: Option<&T>,
     source: &T,
     destination: &T,
@@ -102,21 +142,21 @@ pub trait RenderOps {
         params: EmissionPassParams,
     ) -> Result<(), String>;
 
-    /// Generates the visibility mask for one point light from occluder coverage.
-    fn apply_point_light_visibility_mask(
+    /// Generates a light visibility mask from occluder coverage.
+    fn apply_light_visibility_mask(
         &mut self,
         occluders: &BishopRenderTarget,
         destination: &BishopRenderTarget,
-        params: PointLightPassParams,
+        geometry: LightPassGeometry,
     ) -> Result<(), String>;
 
-    /// Applies one point light to a previously encoded illumination target.
-    fn apply_point_light_pass(
+    /// Adds one direct light to a previously encoded illumination target.
+    fn apply_light_pass(
         &mut self,
         source: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         visibility_mask: Option<&BishopRenderTarget>,
-        params: PointLightPassParams,
+        params: LightPassParams,
     ) -> Result<(), String>;
 
     /// Combines raw albedo with encoded illumination and tone-maps into a distinct destination.
@@ -136,19 +176,19 @@ pub trait RenderOps {
 
 #[cfg(test)]
 mod tests {
-    use super::point_light_pass_targets_are_distinct;
+    use super::light_pass_targets_are_distinct;
 
     #[test]
-    fn point_light_pass_when_mask_is_absent_then_accepts_distinct_targets() {
+    fn light_pass_when_mask_is_absent_then_accepts_distinct_targets() {
         let source = 1;
         let destination = 2;
 
-        assert!(point_light_pass_targets_are_distinct(
+        assert!(light_pass_targets_are_distinct(
             None,
             &source,
             &destination,
         ));
-        assert!(!point_light_pass_targets_are_distinct(
+        assert!(!light_pass_targets_are_distinct(
             None,
             &source,
             &source,
@@ -156,22 +196,22 @@ mod tests {
     }
 
     #[test]
-    fn point_light_pass_when_mask_aliases_source_or_destination_then_rejects() {
+    fn light_pass_when_mask_aliases_source_or_destination_then_rejects() {
         let source = 1;
         let destination = 2;
         let distinct_mask = 3;
 
-        assert!(point_light_pass_targets_are_distinct(
+        assert!(light_pass_targets_are_distinct(
             Some(&distinct_mask),
             &source,
             &destination,
         ));
-        assert!(!point_light_pass_targets_are_distinct(
+        assert!(!light_pass_targets_are_distinct(
             Some(&source),
             &source,
             &destination,
         ));
-        assert!(!point_light_pass_targets_are_distinct(
+        assert!(!light_pass_targets_are_distinct(
             Some(&destination),
             &source,
             &destination,

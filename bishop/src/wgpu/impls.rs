@@ -6,7 +6,9 @@ use crate::Rect;
 use crate::camera::{Camera, Camera2D};
 use crate::draw::{Draw, DrawTextureParams};
 use crate::input::{Input, KeyCode, MouseButton};
-use crate::material::RenderOps;
+use crate::material::{
+    AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams, RenderOps,
+};
 use crate::platform::PlatformControl;
 use crate::text::{FontId, Text, TextDimensions, TextParams};
 use crate::time::Time;
@@ -284,7 +286,7 @@ impl RenderOps for WgpuContext {
         &mut self,
         source: &super::render::BishopRenderTarget,
         destination: &super::render::BishopRenderTarget,
-        params: crate::material::AmbientPassParams,
+        params: AmbientPassParams,
     ) -> Result<(), String> {
         WgpuContext::apply_ambient_pass(self, source, destination, params)
     }
@@ -294,28 +296,34 @@ impl RenderOps for WgpuContext {
         source_mask: &super::render::BishopRenderTarget,
         illumination: &super::render::BishopRenderTarget,
         destination: &super::render::BishopRenderTarget,
-        params: crate::material::EmissionPassParams,
+        params: EmissionPassParams,
     ) -> Result<(), String> {
         WgpuContext::apply_emission_pass(self, source_mask, illumination, destination, params)
     }
 
-    fn apply_point_light_visibility_mask(
+    fn apply_light_visibility_mask(
         &mut self,
         occluders: &super::render::BishopRenderTarget,
         destination: &super::render::BishopRenderTarget,
-        params: crate::material::PointLightPassParams,
+        geometry: LightPassGeometry,
     ) -> Result<(), String> {
-        WgpuContext::apply_point_light_visibility_mask(self, occluders, destination, params)
+        WgpuContext::apply_light_visibility_mask(self, occluders, destination, geometry)
     }
 
-    fn apply_point_light_pass(
+    fn apply_light_pass(
         &mut self,
         source: &super::render::BishopRenderTarget,
         destination: &super::render::BishopRenderTarget,
         visibility_mask: Option<&super::render::BishopRenderTarget>,
-        params: crate::material::PointLightPassParams,
+        params: LightPassParams,
     ) -> Result<(), String> {
-        WgpuContext::apply_point_light_pass(self, source, destination, visibility_mask, params)
+        WgpuContext::apply_light_pass(
+            self,
+            source,
+            destination,
+            visibility_mask,
+            params,
+        )
     }
 
     fn composite_lighting_pass(

@@ -1,13 +1,14 @@
 use bytemuck::{Pod, Zeroable};
 use super::{FULLSCREEN_QUAD_CAMERA_SIZE, PassPipeline};
-use crate::material::PointLightPassParams;
+use crate::material::LightPassGeometry;
 use crate::wgpu::render::fullscreen_quad::FullscreenQuadRenderer;
 use crate::wgpu::render::render_target::BishopRenderTarget;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct OcclusionUniforms {
-    center_radius: [f32; 4],
+    source: [f32; 4],
+    shape: [f32; 4],
     resolution: [f32; 4],
 }
 
@@ -27,7 +28,7 @@ impl OcclusionMaskRenderer {
             format,
             camera_layout,
             std::mem::size_of::<OcclusionUniforms>() as u64,
-            "point_light_visibility_mask_pass",
+            "light_visibility_mask_pass",
             format!("{vertex}\n{}", include_str!("../shaders/occlusion.wgsl")),
         );
         Self { pipeline }
@@ -41,17 +42,37 @@ impl OcclusionMaskRenderer {
         quad: &FullscreenQuadRenderer,
         occluders: &BishopRenderTarget,
         destination: &BishopRenderTarget,
-        params: PointLightPassParams,
+        geometry: LightPassGeometry,
     ) {
-        let uniforms = OcclusionUniforms {
-            center_radius: [
-                params.center[0],
-                params.center[1],
-                params.radius.max(0.0),
-                0.0,
-            ],
+        let mut uniforms = OcclusionUniforms {
+            source: [0.0; 4],
+            shape: [0.0; 4],
             resolution: [destination.width() as f32, destination.height() as f32, 0.0, 0.0],
         };
+        match geometry {
+            LightPassGeometry::Point { center, radius, .. } => {
+                uniforms.source = [center[0], center[1], radius.max(0.0), 0.0];
+            }
+            LightPassGeometry::Spot {
+                origin,
+                range,
+                ..
+            } => {
+                uniforms.source = [origin[0], origin[1], range.max(0.0), 0.0];
+                uniforms.shape[3] = 1.0;
+            }
+            LightPassGeometry::Area {
+                center,
+                width,
+                height,
+                rotation_radians,
+                range,
+                ..
+            } => {
+                uniforms.source = [center[0], center[1], range.max(0.0), 0.0];
+                uniforms.shape = [width.max(0.0), height.max(0.0), rotation_radians, 3.0];
+            }
+        }
         queue.write_buffer(&self.pipeline.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
         let texture_group = self
             .pipeline
