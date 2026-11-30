@@ -1,4 +1,5 @@
-use crate::tiles::{TileDef, TileDefId};
+use crate::ecs::SpriteId;
+use crate::tiles::{TileDef, TileDefId, TileGrid, TileGridError, TileSet, TileSetId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -11,10 +12,65 @@ pub struct TileRegistry {
         deserialize_with = "crate::storage::ordered_map::deserialize"
     )]
     definitions: HashMap<TileDefId, TileDef>,
+    #[serde(
+        serialize_with = "crate::storage::ordered_map::serialize",
+        deserialize_with = "crate::storage::ordered_map::deserialize"
+    )]
+    sets: HashMap<TileSetId, TileSet>,
+    #[serde(
+        serialize_with = "crate::storage::ordered_map::serialize",
+        deserialize_with = "crate::storage::ordered_map::deserialize"
+    )]
+    tile_set_by_definition: HashMap<TileDefId, TileSetId>,
     next_tile_def_id: usize,
+    next_tile_set_id: usize,
 }
 
 impl TileRegistry {
+    /// Creates a tile set from a grid that fits within the source image.
+    pub fn create_grid_set(
+        &mut self,
+        name: String,
+        sprite_id: SpriteId,
+        grid: TileGrid,
+        source_width: u32,
+        source_height: u32,
+    ) -> Result<TileSetId, TileGridError> {
+        let regions = grid.regions_for_source(source_width, source_height)?;
+        let id = TileSetId(self.next_tile_set_id.max(1));
+        let tile_ids: Vec<_> = regions
+            .iter()
+            .map(|_| {
+                self.insert(TileDef {
+                    sprite_id,
+                    components: Vec::new(),
+                })
+            })
+            .collect();
+        self.next_tile_set_id = id.0 + 1;
+        for tile_id in &tile_ids {
+            self.tile_set_by_definition.insert(*tile_id, id);
+        }
+        self.sets.insert(id, TileSet::new(id, name, sprite_id, grid, tile_ids, regions));
+        Ok(id)
+    }
+
+    /// Returns the tile set for `id`.
+    pub fn get_set(&self, id: TileSetId) -> Option<&TileSet> {
+        self.sets.get(&id)
+    }
+
+    /// Returns the set that owns `tile_id`.
+    pub fn set_for_definition(&self, tile_id: TileDefId) -> Option<&TileSet> {
+        let set_id = self.tile_set_by_definition.get(&tile_id)?;
+        self.sets.get(set_id)
+    }
+
+    /// Returns an iterator over stored tile sets.
+    pub fn iter_sets(&self) -> impl Iterator<Item = (TileSetId, &TileSet)> {
+        self.sets.iter().map(|(&id, set)| (id, set))
+    }
+
     /// Inserts a tile definition and returns its id.
     pub fn insert(&mut self, def: TileDef) -> TileDefId {
         let id = TileDefId(self.next_tile_def_id.max(1));
@@ -41,6 +97,11 @@ impl TileRegistry {
 
     /// Removes the tile definition stored at `id`.
     pub fn remove(&mut self, id: TileDefId) -> Option<TileDef> {
+        if let Some(set_id) = self.tile_set_by_definition.remove(&id)
+            && let Some(set) = self.sets.get_mut(&set_id)
+        {
+            set.remove_tile(id);
+        }
         self.definitions.remove(&id)
     }
 
