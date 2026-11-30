@@ -6,6 +6,7 @@ struct PointLightUniforms {
     settings: vec4<f32>,
     resolution: vec4<f32>,
     pixel_grid_origin: vec4<f32>,
+    shadow: vec4<f32>,
 }
 
 @group(1) @binding(0)
@@ -33,6 +34,44 @@ fn encode_radiance(radiance: vec3<f32>) -> vec3<f32> {
     return nonnegative / (vec3<f32>(1.0) + nonnegative);
 }
 
+fn filtered_visibility(uv: vec2<f32>) -> f32 {
+    if params.settings.w <= 0.5 {
+        return 1.0;
+    }
+    let center = textureSampleLevel(t_occluders, s_occluders, uv, 0.0);
+    let center_visibility = center.a;
+    if params.shadow.x <= 0.0 || center.r >= 0.5 {
+        return center_visibility;
+    }
+    let resolution = max(params.resolution.xy, vec2<f32>(1.0));
+    let radius = min(params.shadow.x, length(resolution));
+    let disk = array<vec2<f32>, 24>(
+        vec2<f32>(0.14433757, 0.0), vec2<f32>(-0.18434222, 0.16887257),
+        vec2<f32>(0.02821653, -0.32151282), vec2<f32>(0.23235143, 0.30306129),
+        vec2<f32>(-0.42639345, -0.075423), vec2<f32>(0.4039171, -0.25693899),
+        vec2<f32>(-0.13510236, 0.50257406), vec2<f32>(-0.25765486, -0.49609875),
+        vec2<f32>(0.55900798, 0.20414882), vec2<f32>(-0.58155466, 0.24005731),
+        vec2<f32>(0.28034777, -0.59908691), vec2<f32>(0.20716987, 0.6604902),
+        vec2<f32>(-0.62441241, -0.36185975), vec2<f32>(0.73250683, -0.16103957),
+        vec2<f32>(-0.44703752, 0.63586486), vec2<f32>(-0.10327602, -0.7969739),
+        vec2<f32>(0.63401345, 0.53434721), vec2<f32>(-0.85318337, 0.03528181),
+        vec2<f32>(0.62233177, -0.61930324), vec2<f32>(-0.04163641, 0.90042568),
+        vec2<f32>(-0.59215068, -0.70959442), vec2<f32>(0.93803206, 0.12621089),
+        vec2<f32>(-0.79479267, 0.55299604), vec2<f32>(0.21718307, -0.96540053),
+    );
+    var visibility_sum = center_visibility;
+    var visibility_sample_count = 1.0;
+    for (var i = 0u; i < 24u; i += 1u) {
+        let sample_uv = clamp(uv + disk[i] * radius / resolution, vec2<f32>(0.0), vec2<f32>(1.0));
+        let sample = textureSampleLevel(t_occluders, s_occluders, sample_uv, 0.0);
+        if sample.r < 0.5 {
+            visibility_sum += sample.a;
+            visibility_sample_count += 1.0;
+        }
+    }
+    return visibility_sum / visibility_sample_count;
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let resolution = max(params.resolution.xy, vec2<f32>(1.0));
@@ -47,12 +86,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let distance_to_light = distance(sample_position, params.center_radius_intensity.xy);
     let radius = params.center_radius_intensity.z;
+    if radius <= 0.0 || distance_to_light > radius {
+        return accumulated;
+    }
     let normalized = clamp(1.0 - distance_to_light / max(radius, 0.0001), 0.0, 1.0);
     let falloff = pow(normalized, max(params.settings.x, 0.0));
-    var visibility = 1.0;
-    if params.settings.w > 0.5 {
-        visibility = textureSampleLevel(t_occluders, s_occluders, in.uv, 0.0).a;
-    }
+    let visibility = filtered_visibility(in.uv);
     let direct_radiance = params.color.rgb
         * max(params.center_radius_intensity.w, 0.0)
         * falloff

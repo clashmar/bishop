@@ -155,8 +155,17 @@ impl WebLightingRenderer {
         occluders: &WebRenderTarget,
         destination: &WebRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<crate::Rect>,
+        pixel_grid_cull_padding: f32,
     ) -> Result<(), String> {
-        self.occlusion.render(self, occluders, destination, geometry)
+        self.occlusion.render(
+            self,
+            occluders,
+            destination,
+            geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
+        )
     }
 
     fn direct(
@@ -182,6 +191,7 @@ impl WebLightingRenderer {
             gl.uniform_3_f32(Some(&uniforms.color), params.color[0], params.color[1], params.color[2]);
             gl.uniform_1_f32(uniforms.intensity.as_ref(), params.intensity.max(0.0));
             gl.uniform_1_i32(uniforms.has_visibility_mask.as_ref(), i32::from(visibility_mask.is_some()));
+            gl.uniform_1_f32(uniforms.shadow_softness.as_ref(), params.shadow_softness.max(0.0));
             match params.geometry {
                 LightPassGeometry::Point { center, radius, attenuation } => {
                     gl.uniform_2_f32(uniforms.center.as_ref(), center[0], center[1]);
@@ -484,11 +494,19 @@ impl WebContext {
         occluders: &WebRenderTarget,
         destination: &WebRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<crate::Rect>,
+        pixel_grid_cull_padding: f32,
     ) -> Result<(), String> {
         if self.renderer.active_target.is_some() {
             return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
         }
-        self.lighting_renderer.visibility_mask(occluders, destination, geometry)
+        self.lighting_renderer.visibility_mask(
+            occluders,
+            destination,
+            geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
+        )
     }
 
     pub(crate) fn apply_light_pass(

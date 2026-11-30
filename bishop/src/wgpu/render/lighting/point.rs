@@ -12,6 +12,7 @@ struct PointLightUniforms {
     settings: [f32; 4],
     resolution: [f32; 4],
     pixel_grid_origin: [f32; 4],
+    shadow: [f32; 4],
 }
 
 pub(super) struct PointLightPass {
@@ -76,6 +77,7 @@ impl PointLightPass {
                 0.0,
                 0.0,
             ],
+            shadow: [params.shadow_softness.max(0.0), 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.pipeline.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
         self.pipeline.draw(

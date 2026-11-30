@@ -5,6 +5,7 @@ use glow::HasContext;
 use super::super::gl_context::GlContext;
 use super::{link_program, WebLightingRenderer, VERTEX_SHADER};
 use crate::material::LightPassGeometry;
+use crate::Rect;
 use crate::web::target::WebRenderTarget;
 
 const FRAGMENT_SHADER: &str = "#version 300 es
@@ -13,6 +14,9 @@ uniform sampler2D u_scene;
 uniform vec2 u_resolution;
 uniform vec4 u_source;
 uniform vec4 u_shape;
+uniform vec4 u_direction_angles;
+uniform vec4 u_occluder_bounds;
+uniform float u_pixel_grid_padding;
 out vec4 out_color;
 vec2 screen_to_uv(vec2 position) {
     return vec2(position.x / u_resolution.x, 1.0 - position.y / u_resolution.y);
@@ -20,10 +24,49 @@ vec2 screen_to_uv(vec2 position) {
 float occluder_alpha(vec2 position) {
     return texture(u_scene, screen_to_uv(position)).a;
 }
+bool segment_intersects_occluder_bounds(vec2 start_position, vec2 end_position) {
+    vec2 raw_bounds_min = u_occluder_bounds.xy;
+    vec2 raw_bounds_max = u_occluder_bounds.zw;
+    if (raw_bounds_max.x <= raw_bounds_min.x || raw_bounds_max.y <= raw_bounds_min.y) {
+        return false;
+    }
+    vec2 bounds_min = raw_bounds_min - vec2(1.0);
+    vec2 bounds_max = raw_bounds_max + vec2(1.0);
+    vec2 direction = end_position - start_position;
+    float entry = 0.0;
+    float exit = 1.0;
+    if (abs(direction.x) <= 0.0001) {
+        if (start_position.x < bounds_min.x || start_position.x > bounds_max.x) {
+            return false;
+        }
+    } else {
+        float first = (bounds_min.x - start_position.x) / direction.x;
+        float second = (bounds_max.x - start_position.x) / direction.x;
+        entry = max(entry, min(first, second));
+        exit = min(exit, max(first, second));
+    }
+    if (entry > exit) {
+        return false;
+    }
+    if (abs(direction.y) <= 0.0001) {
+        if (start_position.y < bounds_min.y || start_position.y > bounds_max.y) {
+            return false;
+        }
+    } else {
+        float first = (bounds_min.y - start_position.y) / direction.y;
+        float second = (bounds_max.y - start_position.y) / direction.y;
+        entry = max(entry, min(first, second));
+        exit = min(exit, max(first, second));
+    }
+    return entry <= exit;
+}
 float visible_to_source(vec2 sample_position, vec2 source_position, float max_distance) {
     vec2 ray = sample_position - source_position;
     float distance_to_light = length(ray);
     if (distance_to_light <= 1.0 || distance_to_light >= max_distance) {
+        return 1.0;
+    }
+    if (!segment_intersects_occluder_bounds(source_position, sample_position)) {
         return 1.0;
     }
     if (occluder_alpha(sample_position) >= 0.5) {
@@ -54,19 +97,64 @@ vec2 area_sample_position(int index) {
     );
     return u_source.xy + rotated_offset;
 }
+float distance_to_area_rectangle(vec2 position) {
+    float rotation_cos = cos(u_shape.z);
+    float rotation_sin = sin(u_shape.z);
+    vec2 offset = position - u_source.xy;
+    vec2 local_position = vec2(
+        offset.x * rotation_cos + offset.y * rotation_sin,
+        -offset.x * rotation_sin + offset.y * rotation_cos
+    );
+    vec2 rectangle_offset = abs(local_position) - max(u_shape.xy, vec2(0.0)) * 0.5;
+    return length(max(rectangle_offset, vec2(0.0)));
+}
+bool outside_light_bounds(vec2 sample_position) {
+    int kind = int(u_shape.w);
+    float distance_to_source = distance(sample_position, u_source.xy);
+    if (kind == 3) {
+        distance_to_source = distance_to_area_rectangle(sample_position);
+    }
+    if (distance_to_source > u_source.z + u_pixel_grid_padding) {
+        return true;
+    }
+    if (kind == 1) {
+        vec2 from_source = sample_position - u_source.xy;
+        float distance_to_light = length(from_source);
+        if (distance_to_light <= u_pixel_grid_padding) {
+            return false;
+        }
+        vec2 direction = normalize(u_direction_angles.xy);
+        float cosine = distance_to_light > 0.0001
+            ? dot(normalize(from_source), direction)
+            : 1.0;
+        float angular_padding = asin(clamp(u_pixel_grid_padding / distance_to_light, 0.0, 1.0));
+        float inner_angle = u_direction_angles.z;
+        float outer_angle = u_direction_angles.w <= inner_angle
+            ? inner_angle
+            : u_direction_angles.w;
+        return cosine < cos(outer_angle * 0.5 + angular_padding);
+    }
+    return false;
+}
 void main() {
     vec2 sample_position = vec2(gl_FragCoord.x, u_resolution.y - gl_FragCoord.y);
+    if (outside_light_bounds(sample_position)) {
+        out_color = vec4(0.0, 1.0, 1.0, 1.0);
+        return;
+    }
+    float coverage = step(0.5, occluder_alpha(sample_position));
     int kind = int(u_shape.w);
     if (kind == 3) {
         float visibility_0 = visible_to_source(sample_position, area_sample_position(0), u_source.z);
         float visibility_1 = visible_to_source(sample_position, area_sample_position(1), u_source.z);
         float visibility_2 = visible_to_source(sample_position, area_sample_position(2), u_source.z);
         float visibility_3 = visible_to_source(sample_position, area_sample_position(3), u_source.z);
-        out_color = vec4(visibility_0, visibility_1, visibility_2, visibility_3);
+        float visibility = (visibility_0 + visibility_1 + visibility_2 + visibility_3) * 0.25;
+        out_color = vec4(coverage, visibility, visibility, visibility);
         return;
     }
     float visibility = visible_to_source(sample_position, u_source.xy, u_source.z);
-    out_color = vec4(visibility);
+    out_color = vec4(coverage, visibility, visibility, visibility);
 }
 ";
 
@@ -77,6 +165,9 @@ pub(super) struct OcclusionMaskRenderer {
     resolution: glow::UniformLocation,
     source: glow::UniformLocation,
     shape: glow::UniformLocation,
+    direction_angles: glow::UniformLocation,
+    occluder_bounds: glow::UniformLocation,
+    pixel_grid_padding: glow::UniformLocation,
 }
 
 impl OcclusionMaskRenderer {
@@ -90,13 +181,34 @@ impl OcclusionMaskRenderer {
                 gl.get_uniform_location(program, "u_resolution"),
                 gl.get_uniform_location(program, "u_source"),
                 gl.get_uniform_location(program, "u_shape"),
+                gl.get_uniform_location(program, "u_direction_angles"),
+                gl.get_uniform_location(program, "u_occluder_bounds"),
+                gl.get_uniform_location(program, "u_pixel_grid_padding"),
             )
         };
-        let (Some(scene), Some(resolution), Some(source), Some(shape)) = locations else {
+        let (
+            Some(scene),
+            Some(resolution),
+            Some(source),
+            Some(shape),
+            Some(direction_angles),
+            Some(occluder_bounds),
+            Some(pixel_grid_padding),
+        ) = locations else {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 occlusion shader is missing required uniforms".to_owned());
         };
-        Ok(Self { owner, program, scene, resolution, source, shape })
+        Ok(Self {
+            owner,
+            program,
+            scene,
+            resolution,
+            source,
+            shape,
+            direction_angles,
+            occluder_bounds,
+            pixel_grid_padding,
+        })
     }
 
     pub(super) fn render(
@@ -105,14 +217,31 @@ impl OcclusionMaskRenderer {
         occluders: &WebRenderTarget,
         destination: &WebRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<Rect>,
+        pixel_grid_cull_padding: f32,
     ) -> Result<(), String> {
-        let (source, shape) = match geometry {
-            LightPassGeometry::Point { center, radius, .. } => {
-                ([center[0], center[1], radius.max(0.0), 0.0], [0.0; 4])
-            }
-            LightPassGeometry::Spot { origin, range, .. } => (
+        let (source, shape, direction_angles) = match geometry {
+            LightPassGeometry::Point { center, radius, .. } => (
+                [center[0], center[1], radius.max(0.0), 0.0],
+                [0.0; 4],
+                [0.0; 4],
+            ),
+            LightPassGeometry::Spot {
+                origin,
+                direction,
+                range,
+                inner_angle_radians,
+                outer_angle_radians,
+                ..
+            } => (
                 [origin[0], origin[1], range.max(0.0), 0.0],
                 [0.0, 0.0, 0.0, 1.0],
+                [
+                    direction[0],
+                    direction[1],
+                    inner_angle_radians,
+                    outer_angle_radians,
+                ],
             ),
             LightPassGeometry::Area {
                 center,
@@ -124,6 +253,7 @@ impl OcclusionMaskRenderer {
             } => (
                 [center[0], center[1], range.max(0.0), 0.0],
                 [width.max(0.0), height.max(0.0), rotation_radians, 3.0],
+                [0.0; 4],
             ),
         };
         renderer.draw_custom_pass(
@@ -140,6 +270,27 @@ impl OcclusionMaskRenderer {
                 gl.uniform_2_f32(Some(&self.resolution), width as f32, height as f32);
                 gl.uniform_4_f32(Some(&self.source), source[0], source[1], source[2], source[3]);
                 gl.uniform_4_f32(Some(&self.shape), shape[0], shape[1], shape[2], shape[3]);
+                gl.uniform_4_f32(
+                    Some(&self.direction_angles),
+                    direction_angles[0],
+                    direction_angles[1],
+                    direction_angles[2],
+                    direction_angles[3],
+                );
+                let bounds = occluder_bounds
+                    .map(|bounds| [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()])
+                    .unwrap_or([0.0; 4]);
+                gl.uniform_4_f32(
+                    Some(&self.occluder_bounds),
+                    bounds[0],
+                    bounds[1],
+                    bounds[2],
+                    bounds[3],
+                );
+                gl.uniform_1_f32(
+                    Some(&self.pixel_grid_padding),
+                    pixel_grid_cull_padding.max(0.0),
+                );
             },
         )
     }

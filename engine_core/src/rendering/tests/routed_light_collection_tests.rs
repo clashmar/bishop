@@ -1,6 +1,6 @@
 use super::*;
 use crate::ecs::{
-    AreaLight, DirectionalLight, LightSettings, PointLight, SpotLight, Transform,
+    AreaLight, DirectionalLight, LightSettings, PointLight, ShadowSettings, SpotLight, Transform,
 };
 use crate::rendering::lighting::CollectedLightSource;
 use crate::rendering::test_support::room_visibility_context;
@@ -64,6 +64,50 @@ fn prepare_routed_lights_normalizes_common_settings_and_rejects_invalid_geometry
     assert_eq!(routed[0].settings.color, vec3(1.0, 1.0, 0.0));
     assert_eq!(routed[0].settings.intensity, 1.0);
     assert_eq!(routed[0].settings.pixel_size, 1);
+}
+
+#[test]
+fn prepare_routed_lights_scales_shadow_softness_to_target_pixels() {
+    let room_id = RoomId(1);
+    let world = World::from_rooms(
+        WorldId(0),
+        String::new(),
+        vec![make_room(Some(1), 0.0, 0.0, 8.0, 8.0)],
+        16.0,
+    );
+    let mut ecs = Ecs::default();
+    ecs.create_entity()
+        .with(Transform::default())
+        .with(PointLight {
+            shadow: ShadowSettings { softness: 4.0 },
+            ..Default::default()
+        })
+        .with_current_room_layer(room_id, RoomLayer::Front)
+        .finish();
+
+    let layer_maps = collect_interpolated_room_layer_maps(
+        &ecs,
+        &room_visibility_context(&world, room_id),
+        &SpriteManager::default(),
+        1.0,
+        None,
+        None,
+    );
+    let camera = Camera2D::new(Vec2::ZERO, vec2(0.25, 0.25));
+    let scale = target_pixels_per_world_unit(&camera, 128.0, 128.0);
+    let routed = prepare_routed_lights(
+        &camera,
+        128.0,
+        128.0,
+        scale,
+        camera.world_to_screen(Vec2::ZERO, 128.0, 128.0),
+        &[RoomLayer::Front],
+        &layer_maps,
+    );
+
+    assert_eq!(routed.len(), 1);
+    assert_eq!(routed[0].shadow.softness, 4.0);
+    assert_eq!(routed[0].shadow_softness_pixels, 4.0 * scale);
 }
 
 #[test]

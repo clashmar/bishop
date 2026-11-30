@@ -413,8 +413,9 @@ impl RoomSceneDrawContext<'_, '_> {
         ctx: &mut C,
         occluders: &[RoutedOccluder],
         geometry: LightPassGeometry,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Rect>, String> {
         ctx.set_camera(self.render_cam);
+        let mut occluder_bounds: Option<Rect> = None;
         let light_bounds = match geometry {
             LightPassGeometry::Point { center, radius, .. } => Rect::new(
                 center[0] - radius,
@@ -490,9 +491,25 @@ impl RoomSceneDrawContext<'_, '_> {
                     ctx.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Color::WHITE);
                 }
             }
+            let bounds = Rect::new(
+                screen_bounds.x - 1.0,
+                screen_bounds.y - 1.0,
+                screen_bounds.w + 2.0,
+                screen_bounds.h + 2.0,
+            );
+            occluder_bounds = Some(match occluder_bounds {
+                Some(existing) => {
+                    let left = existing.left().min(bounds.left());
+                    let top = existing.top().min(bounds.top());
+                    let right = existing.right().max(bounds.right());
+                    let bottom = existing.bottom().max(bounds.bottom());
+                    Rect::new(left, top, right - left, bottom - top)
+                }
+                None => bounds,
+            });
         }
 
-        Ok(())
+        Ok(occluder_bounds)
     }
 
     fn draw_door_ghosts<C: BishopContext>(&mut self, ctx: &mut C) {

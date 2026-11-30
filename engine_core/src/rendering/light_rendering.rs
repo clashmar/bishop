@@ -1,4 +1,7 @@
+use std::f32::consts::FRAC_1_SQRT_2;
+
 use bishop::prelude::{BishopContext, Camera2D, LightPassGeometry, LightPassParams, Vec2};
+use bishop::types::Rect;
 
 use crate::ecs::{LightSettings, LightStyle};
 use crate::rendering::lighting::{
@@ -49,6 +52,7 @@ pub(super) fn prepare_routed_lights(
                 ) else {
                     continue;
                 };
+                let shadow = collected.shadow();
                 lights.push(RoutedLight {
                     entity: collected.entity,
                     owner_layer,
@@ -58,7 +62,11 @@ pub(super) fn prepare_routed_lights(
                         world_to_target_scale,
                     ),
                     pixel_grid_origin: [pixel_grid_origin.x, pixel_grid_origin.y],
-                    shadow: collected.shadow(),
+                    shadow,
+                    shadow_softness_pixels: shadow_softness_in_target(
+                        shadow.softness,
+                        world_to_target_scale,
+                    ),
                     kind,
                 });
             }
@@ -218,6 +226,17 @@ fn finite_nonnegative(value: f32, fallback: f32) -> f32 {
     }
 }
 
+fn shadow_softness_in_target(softness: f32, world_to_target_scale: f32) -> f32 {
+    let softness = finite_nonnegative(softness, 0.0);
+    let scale = finite_nonnegative(world_to_target_scale, 0.0);
+    let target_softness = softness * scale;
+    if target_softness.is_finite() {
+        target_softness
+    } else {
+        f32::MAX
+    }
+}
+
 pub(super) fn apply_routed_lights<C, F>(
     ctx: &mut C,
     render_system: &mut RenderSystem,
@@ -227,7 +246,11 @@ pub(super) fn apply_routed_lights<C, F>(
 ) -> (LayerLightingBuffer, bool)
 where
     C: BishopContext,
-    F: FnMut(&mut C, &[RoutedOccluder], LightPassGeometry) -> Result<(), String>,
+    F: FnMut(
+        &mut C,
+        &[RoutedOccluder],
+        LightPassGeometry,
+    ) -> Result<Option<Rect>, String>,
 {
     let contribution = plan.contribution;
     let mut lighting_succeeded = true;
@@ -246,9 +269,15 @@ where
             })
             .filter(|set| !set.occluders.is_empty())
         {
-            match render_system.draw_visibility_mask(ctx, contribution, geometry, |ctx| {
-                draw_occluders(ctx, &occlusion_set.occluders, geometry)
-            }) {
+            match render_system.draw_visibility_mask(
+                ctx,
+                contribution,
+                geometry,
+                pixel_grid_cull_padding(params),
+                |ctx| {
+                    draw_occluders(ctx, &occlusion_set.occluders, geometry)
+                },
+            ) {
                 Ok(mask) => Some(mask),
                 Err(error) => {
                     render_system.report_visibility_mask_failure(
@@ -363,6 +392,16 @@ fn light_pass_geometry(kind: RoutedLightKind) -> LightPassGeometry {
     }
 }
 
+const PIXEL_GRID_CULL_PADDING_SCALE: f32 = FRAC_1_SQRT_2;
+
+fn pixel_grid_cull_padding(params: LightPassParams) -> f32 {
+    if params.pixelated {
+        params.pixel_size.max(1.0) * PIXEL_GRID_CULL_PADDING_SCALE
+    } else {
+        0.0
+    }
+}
+
 fn light_pass_params(light: RoutedLight) -> LightPassParams {
     LightPassParams {
         geometry: light_pass_geometry(light.kind),
@@ -375,14 +414,44 @@ fn light_pass_params(light: RoutedLight) -> LightPassParams {
         pixelated: light.settings.style == LightStyle::Pixel,
         pixel_size: light.pixel_size,
         pixel_grid_origin: light.pixel_grid_origin,
+        shadow_softness: light.shadow_softness_pixels,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::light_pass_geometry;
+    use super::{PIXEL_GRID_CULL_PADDING_SCALE, light_pass_geometry, pixel_grid_cull_padding};
     use crate::rendering::room_layer_rendering::RoutedLightKind;
-    use bishop::prelude::{LightPassGeometry, Vec2};
+    use bishop::prelude::{LightPassGeometry, LightPassParams, Vec2};
+
+    #[test]
+    fn pixelated_lights_expand_visibility_culling_bounds() {
+        let params = LightPassParams {
+            geometry: LightPassGeometry::Point {
+                center: [0.0, 0.0],
+                radius: 20.0,
+                attenuation: 1.0,
+            },
+            color: [1.0, 1.0, 1.0],
+            intensity: 1.0,
+            pixelated: true,
+            pixel_size: 8.0,
+            pixel_grid_origin: [0.0, 0.0],
+            shadow_softness: 4.0,
+        };
+
+        assert_eq!(
+            pixel_grid_cull_padding(params),
+            params.pixel_size * PIXEL_GRID_CULL_PADDING_SCALE,
+        );
+        assert_eq!(
+            pixel_grid_cull_padding(LightPassParams {
+                pixelated: false,
+                ..params
+            }),
+            0.0,
+        );
+    }
 
     #[test]
     fn directional_light_routes_as_positioned_spot_geometry() {

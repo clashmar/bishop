@@ -815,6 +815,8 @@ impl WgpuContext {
         occluders: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<Rect>,
+        pixel_grid_cull_padding: f32,
     ) -> Result<(), String> {
         validate_visibility_mask_targets(occluders, destination)?;
         self.flush_if_needed();
@@ -829,6 +831,8 @@ impl WgpuContext {
             occluders,
             destination,
             geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
         );
         self.graphics.queue.submit(std::iter::once(encoder.finish()));
         Ok(())

@@ -1,6 +1,6 @@
 use crate::BishopContext;
 use crate::material::{AmbientPassParams, LightPassGeometry, LightPassParams};
-use crate::types::Color;
+use crate::types::{Color, Rect};
 
 /// Direct-light kind measured by the shared profiling fixture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -28,6 +28,8 @@ pub struct LightingProfileCase {
     pub light_count: usize,
     /// Number of authored rectangles in the occluder coverage.
     pub occluder_count: usize,
+    /// Soft-shadow filter radius in destination pixels.
+    pub shadow_softness_pixels: u32,
 }
 
 /// CPU submission time for one profiling case.
@@ -81,6 +83,7 @@ pub const LIGHTING_PROFILE_CASES: &[LightingProfileCase] = &[
     profile_case(LightingProfileSourceKind::Area, 120, 90, 4, 8),
     profile_case(LightingProfileSourceKind::Area, 120, 90, 8, 8),
     profile_case(LightingProfileSourceKind::Area, 240, 180, 4, 4),
+    profile_case_with_softness(LightingProfileSourceKind::Spot, 1920, 1080, 1, 1, 48),
 ];
 
 /// Runs the same direct-light profiling matrix on any Bishop graphics backend.
@@ -110,20 +113,70 @@ const fn profile_case(
     light_count: usize,
     occluder_count: usize,
 ) -> LightingProfileCase {
-    LightingProfileCase { source_kind, target_width, target_height, light_count, occluder_count }
+    LightingProfileCase {
+        source_kind,
+        target_width,
+        target_height,
+        light_count,
+        occluder_count,
+        shadow_softness_pixels: 0,
+    }
 }
 
-fn profile_geometry(source_kind: LightingProfileSourceKind, x: f32, y: f32) -> LightPassGeometry {
+const fn profile_case_with_softness(
+    source_kind: LightingProfileSourceKind,
+    target_width: u32,
+    target_height: u32,
+    light_count: usize,
+    occluder_count: usize,
+    shadow_softness_pixels: u32,
+) -> LightingProfileCase {
+    LightingProfileCase {
+        source_kind,
+        target_width,
+        target_height,
+        light_count,
+        occluder_count,
+        shadow_softness_pixels,
+    }
+}
+
+fn profile_occluder_bounds(case: LightingProfileCase) -> Option<Rect> {
+    if case.occluder_count == 0 {
+        return None;
+    }
+    let first_x = case.target_width as f32 / (case.occluder_count + 1) as f32;
+    let last_x = case.occluder_count as f32 * case.target_width as f32
+        / (case.occluder_count + 1) as f32;
+    Some(Rect::new(
+        first_x - 2.0,
+        3.0,
+        last_x - first_x + 4.0,
+        case.target_height as f32 - 6.0,
+    ))
+}
+
+fn profile_geometry(
+    source_kind: LightingProfileSourceKind,
+    x: f32,
+    y: f32,
+    target_width: u32,
+) -> LightPassGeometry {
+    let range = if target_width >= 1000 {
+        target_width as f32 * 0.2734
+    } else {
+        64.0
+    };
     match source_kind {
         LightingProfileSourceKind::Point => LightPassGeometry::Point {
             center: [x, y],
-            radius: 64.0,
+            radius: range,
             attenuation: 1.0,
         },
         LightingProfileSourceKind::Spot => LightPassGeometry::Spot {
             origin: [x, y],
             direction: [1.0, 0.0],
-            range: 64.0,
+            range,
             attenuation: 1.0,
             inner_angle_radians: 0.35,
             outer_angle_radians: 0.7,
@@ -131,7 +184,7 @@ fn profile_geometry(source_kind: LightingProfileSourceKind, x: f32, y: f32) -> L
         LightingProfileSourceKind::Directional => LightPassGeometry::Spot {
             origin: [x, y],
             direction: [1.0, 0.0],
-            range: 64.0,
+            range,
             attenuation: 1.0,
             inner_angle_radians: 0.35,
             outer_angle_radians: 0.7,
@@ -141,7 +194,7 @@ fn profile_geometry(source_kind: LightingProfileSourceKind, x: f32, y: f32) -> L
             width: 16.0,
             height: 16.0,
             rotation_radians: 0.0,
-            range: 64.0,
+            range,
             attenuation: 1.0,
         },
     }
@@ -203,12 +256,17 @@ where
         )?;
         let mut source_is_a = true;
         for index in 0..case.light_count {
-            let x = (index + 1) as f32 * case.target_width as f32
-                / (case.light_count + 1) as f32;
+            let x = if case.target_width >= 1000 && case.light_count == 1 {
+                case.target_width as f32 * 0.25
+            } else {
+                (index + 1) as f32 * case.target_width as f32
+                    / (case.light_count + 1) as f32
+            };
             let geometry = profile_geometry(
                 case.source_kind,
                 x,
                 case.target_height as f32 * 0.5,
+                case.target_width,
             );
             let params = LightPassParams {
                 geometry,
@@ -217,8 +275,15 @@ where
                 pixelated: false,
                 pixel_size: 1.0,
                 pixel_grid_origin: [0.0, 0.0],
+                shadow_softness: case.shadow_softness_pixels as f32,
             };
-            context.apply_light_visibility_mask(&coverage, &visibility, geometry)?;
+            context.apply_light_visibility_mask(
+                &coverage,
+                &visibility,
+                geometry,
+                profile_occluder_bounds(case),
+                0.0,
+            )?;
             let (source, destination) = if source_is_a {
                 (&illumination_a, &illumination_b)
             } else {
@@ -248,7 +313,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{
-        LIGHTING_PROFILE_CASES, LightingProfileCase, LightingProfileSourceKind,
+        LIGHTING_PROFILE_CASES, LightPassGeometry, LightingProfileCase,
+        LightingProfileSourceKind, profile_geometry,
     };
 
     #[test]
@@ -294,7 +360,7 @@ mod tests {
                 LightingProfileSourceKind::Area,
             ])
         );
-        assert_eq!(LIGHTING_PROFILE_CASES.len(), 40);
+        assert_eq!(LIGHTING_PROFILE_CASES.len(), 41);
     }
 
     #[test]
@@ -305,6 +371,30 @@ mod tests {
             target_height: 180,
             light_count: 4,
             occluder_count: 4,
+            shadow_softness_pixels: 0,
         }));
+    }
+
+    #[test]
+    fn lighting_profile_cases_include_a_fullscreen_soft_spotlight() {
+        assert!(LIGHTING_PROFILE_CASES.contains(&LightingProfileCase {
+            source_kind: LightingProfileSourceKind::Spot,
+            target_width: 1920,
+            target_height: 1080,
+            light_count: 1,
+            occluder_count: 1,
+            shadow_softness_pixels: 48,
+        }));
+    }
+
+    #[test]
+    fn fullscreen_soft_profile_uses_demo_scale_light_range() {
+        let LightPassGeometry::Spot { range, .. } =
+            profile_geometry(LightingProfileSourceKind::Spot, 480.0, 540.0, 1920)
+        else {
+            panic!("expected a spotlight profile geometry");
+        };
+
+        assert!((range - 524.928).abs() < 0.001);
     }
 }

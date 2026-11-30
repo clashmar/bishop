@@ -28,6 +28,7 @@ fn routed_light(
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
         shadow: ShadowSettings { softness },
+        shadow_softness_pixels: 0.0,
         kind,
     }
 }

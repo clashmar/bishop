@@ -288,8 +288,17 @@ impl RenderOps for WebContext {
         occluders: &WebRenderTarget,
         destination: &WebRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<crate::Rect>,
+        pixel_grid_cull_padding: f32,
     ) -> Result<(), String> {
-        WebContext::apply_light_visibility_mask(self, occluders, destination, geometry)
+        WebContext::apply_light_visibility_mask(
+            self,
+            occluders,
+            destination,
+            geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
+        )
     }
 
     fn apply_light_pass(

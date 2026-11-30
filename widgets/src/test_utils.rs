@@ -3,6 +3,7 @@ use std::cell::Cell;
 use crate::theme::{set_theme, Theme, THEME_TEST_LOCK};
 use bishop::material::BishopRenderTarget;
 use bishop::prelude::*;
+use bishop::types::Rect;
 
 /// Captured text draw call for test assertions.
 pub struct DrawTextCall {
@@ -382,6 +383,8 @@ impl RenderOps for WidgetTestContext {
         _occluders: &BishopRenderTarget,
         _destination: &BishopRenderTarget,
         _geometry: LightPassGeometry,
+        _occluder_bounds: Option<Rect>,
+        _pixel_grid_cull_padding: f32,
     ) -> Result<(), String> {
         panic!("lighting passes are not used in widget tests")
     }

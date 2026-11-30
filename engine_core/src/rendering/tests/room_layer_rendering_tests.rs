@@ -50,6 +50,7 @@ fn routed_light(entity: Entity, owner_layer: RoomLayer, scope: LightingLayerScop
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
         shadow: ShadowSettings::default(),
+        shadow_softness_pixels: 0.0,
         kind: RoutedLightKind::Point {
             center: bishop::prelude::Vec2::ZERO,
             radius: 8.0,

@@ -1,7 +1,7 @@
 use bishop::camera::Camera;
 use bishop::draw::Draw;
 use bishop::material::{LightPassGeometry, LightPassParams, RenderOps};
-use bishop::types::Color;
+use bishop::types::{Color, Rect};
 use bishop::web::{WebContext, WebRenderTarget};
 
 use super::pixel_luminance;
@@ -27,6 +27,7 @@ pub(super) fn render(
         pixelated: false,
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
+        shadow_softness: 0.0,
     };
     let area_illumination = context.create_drawable_render_target(120, 32);
     let area_output = context.create_drawable_render_target(120, 32);
@@ -93,7 +94,13 @@ pub(super) fn render(
     context.clear_background(Color::TRANSPARENT);
     context.draw_rectangle(44.0, 13.0, 8.0, 3.0, Color::WHITE);
     context.end_render_to_target();
-    context.apply_light_visibility_mask(&area_coverage, &area_visibility, area_shadow_geometry)?;
+    context.apply_light_visibility_mask(
+        &area_coverage,
+        &area_visibility,
+        area_shadow_geometry,
+        Some(Rect::new(43.0, 12.0, 10.0, 5.0)),
+        0.0,
+    )?;
     context.apply_light_pass(
         &illumination,
         &area_shadowed_illumination,

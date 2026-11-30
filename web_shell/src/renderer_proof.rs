@@ -1,6 +1,7 @@
 //! Separate authored-frame proof: fetch Demo assets, draw entirely through Bishop WebGL2.
 
 mod area_light;
+mod soft_shadows;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -162,12 +163,13 @@ fn pixel_luminance(pixel: [u8; 4]) -> u16 {
 fn print_profile_measurement(measurement: LightingProfileMeasurement) {
     let case = measurement.case;
     println!(
-        "BISHOP_LIGHT_PROFILE backend=webgl2 source={:?} width={} height={} lights={} occluders={} median_cpu_submit_ms={:.3}",
+        "BISHOP_LIGHT_PROFILE backend=webgl2 source={:?} width={} height={} lights={} occluders={} softness_px={} median_cpu_submit_ms={:.3}",
         case.source_kind,
         case.target_width,
         case.target_height,
         case.light_count,
         case.occluder_count,
+        case.shadow_softness_pixels,
         measurement.median_cpu_submit_ms,
     );
 }
@@ -245,6 +247,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
             pixelated: false,
             pixel_size: 1.0,
             pixel_grid_origin: [0.0, 0.0],
+            shadow_softness: 0.0,
         };
         context.apply_light_pass(
             &illumination_a,
@@ -253,7 +256,13 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
             params,
         )?;
         context.composite_lighting_pass(&albedo, &unshadowed_illumination, &unshadowed_output)?;
-        context.apply_light_visibility_mask(&coverage, &visibility, geometry)?;
+        context.apply_light_visibility_mask(
+            &coverage,
+            &visibility,
+            geometry,
+            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+            0.0,
+        )?;
         context.apply_light_pass(
             &illumination_a,
             &shadowed_illumination,
@@ -275,6 +284,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
     }
 
     area_light::render(context, &albedo, &illumination_a, &proof)?;
+    soft_shadows::verify(context, &albedo, &coverage, &illumination_a)?;
 
     let beam_forward = LightPassParams {
         geometry: LightPassGeometry::Spot {
@@ -290,6 +300,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
         pixelated: false,
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
+        shadow_softness: 0.0,
     };
     let beam_reverse = LightPassParams {
         geometry: LightPassGeometry::Spot {
@@ -314,7 +325,13 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
     context.composite_lighting_pass(&albedo, &beam_illumination, &beam_output)?;
     context.apply_light_pass(&illumination_a, &reverse_illumination, None, beam_reverse)?;
     context.composite_lighting_pass(&albedo, &reverse_illumination, &reverse_output)?;
-    context.apply_light_visibility_mask(&coverage, &beam_visibility, beam_forward.geometry)?;
+    context.apply_light_visibility_mask(
+        &coverage,
+        &beam_visibility,
+        beam_forward.geometry,
+        Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+        0.0,
+    )?;
     context.apply_light_pass(
         &illumination_a,
         &beam_shadowed_illumination,

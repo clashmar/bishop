@@ -13,6 +13,7 @@ struct SpotLightUniforms {
     geometry_direction_angles: [f32; 4],
     resolution: [f32; 4],
     pixel_grid_origin: [f32; 4],
+    shadow: [f32; 4],
 }
 
 pub(super) struct SpotLightPass {
@@ -76,6 +77,7 @@ impl SpotLightPass {
             ],
             resolution: [destination.width() as f32, destination.height() as f32, 0.0, 0.0],
             pixel_grid_origin: [params.pixel_grid_origin[0], params.pixel_grid_origin[1], 0.0, 0.0],
+            shadow: [params.shadow_softness.max(0.0), 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.pipeline.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
         self.pipeline.draw(

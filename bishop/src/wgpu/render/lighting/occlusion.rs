@@ -1,6 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 use super::{FULLSCREEN_QUAD_CAMERA_SIZE, PassPipeline};
 use crate::material::LightPassGeometry;
+use crate::types::Rect;
 use crate::wgpu::render::fullscreen_quad::FullscreenQuadRenderer;
 use crate::wgpu::render::render_target::BishopRenderTarget;
 
@@ -9,6 +10,9 @@ use crate::wgpu::render::render_target::BishopRenderTarget;
 struct OcclusionUniforms {
     source: [f32; 4],
     shape: [f32; 4],
+    direction_angles: [f32; 4],
+    occluder_bounds: [f32; 4],
+    pixel_grid_padding: [f32; 4],
     resolution: [f32; 4],
 }
 
@@ -43,10 +47,17 @@ impl OcclusionMaskRenderer {
         occluders: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<Rect>,
+        pixel_grid_cull_padding: f32,
     ) {
         let mut uniforms = OcclusionUniforms {
             source: [0.0; 4],
             shape: [0.0; 4],
+            direction_angles: [0.0; 4],
+            occluder_bounds: occluder_bounds
+                .map(|bounds| [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()])
+                .unwrap_or([0.0; 4]),
+            pixel_grid_padding: [pixel_grid_cull_padding.max(0.0), 0.0, 0.0, 0.0],
             resolution: [destination.width() as f32, destination.height() as f32, 0.0, 0.0],
         };
         match geometry {
@@ -55,11 +66,20 @@ impl OcclusionMaskRenderer {
             }
             LightPassGeometry::Spot {
                 origin,
+                direction,
                 range,
+                inner_angle_radians,
+                outer_angle_radians,
                 ..
             } => {
                 uniforms.source = [origin[0], origin[1], range.max(0.0), 0.0];
                 uniforms.shape[3] = 1.0;
+                uniforms.direction_angles = [
+                    direction[0],
+                    direction[1],
+                    inner_angle_radians,
+                    outer_angle_radians,
+                ];
             }
             LightPassGeometry::Area {
                 center,

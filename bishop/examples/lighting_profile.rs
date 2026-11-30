@@ -26,12 +26,13 @@ impl BishopApp for LightingProfileApp {
                 for measurement in measurements {
                     let case = measurement.case;
                     println!(
-                        "BISHOP_LIGHT_PROFILE backend=wgpu source={:?} width={} height={} lights={} occluders={} median_cpu_submit_ms={:.3}",
+                        "BISHOP_LIGHT_PROFILE backend=wgpu source={:?} width={} height={} lights={} occluders={} softness_px={} median_cpu_submit_ms={:.3}",
                         case.source_kind,
                         case.target_width,
                         case.target_height,
                         case.light_count,
                         case.occluder_count,
+                        case.shadow_softness_pixels,
                         measurement.median_cpu_submit_ms,
                     );
                 }

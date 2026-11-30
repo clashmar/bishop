@@ -306,8 +306,17 @@ impl RenderOps for WgpuContext {
         occluders: &super::render::BishopRenderTarget,
         destination: &super::render::BishopRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<Rect>,
+        pixel_grid_cull_padding: f32,
     ) -> Result<(), String> {
-        WgpuContext::apply_light_visibility_mask(self, occluders, destination, geometry)
+        WgpuContext::apply_light_visibility_mask(
+            self,
+            occluders,
+            destination,
+            geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
+        )
     }
 
     fn apply_light_pass(

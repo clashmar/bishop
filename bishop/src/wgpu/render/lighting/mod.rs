@@ -6,6 +6,7 @@ use super::render_target::BishopRenderTarget;
 use crate::material::{
     AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams,
 };
+use crate::types::Rect;
 use occlusion::OcclusionMaskRenderer;
 
 mod area;
@@ -313,6 +314,8 @@ impl LightingRenderer {
         occluders: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<Rect>,
+        pixel_grid_cull_padding: f32,
     ) {
         self.occlusion.render(
             device,
@@ -322,6 +325,8 @@ impl LightingRenderer {
             occluders,
             destination,
             geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
         );
     }
 

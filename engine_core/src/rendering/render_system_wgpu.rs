@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use bishop::prelude::*;
+use bishop::types::Rect;
 use crate::omni_error;
 use crate::ecs::*;
 use crate::rendering::room_layer_draw::GlowSourceDiagnostic;
@@ -261,11 +262,12 @@ impl RenderSystem {
         ctx: &mut C,
         contribution: RoomLightingContribution,
         geometry: LightPassGeometry,
+        pixel_grid_cull_padding: f32,
         draw_occluders: F,
     ) -> Result<&BishopRenderTarget, String>
     where
         C: BishopContext,
-        F: FnOnce(&mut C) -> Result<(), String>,
+        F: FnOnce(&mut C) -> Result<Option<Rect>, String>,
     {
         let Some(mask) = self.visibility_mask.as_ref() else {
             return Err(self
@@ -278,10 +280,16 @@ impl RenderSystem {
         };
         ctx.begin_render_to_target(mask);
         ctx.clear_background(Color::TRANSPARENT);
-        let draw_result = draw_occluders(ctx);
+        let occluder_bounds = draw_occluders(ctx);
         ctx.end_render_to_target();
-        draw_result?;
-        ctx.apply_light_visibility_mask(mask, &targets.composite, geometry)?;
+        let occluder_bounds = occluder_bounds?;
+        ctx.apply_light_visibility_mask(
+            mask,
+            &targets.composite,
+            geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
+        )?;
         Ok(&targets.composite)
     }
 

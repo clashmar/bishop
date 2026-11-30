@@ -1,6 +1,7 @@
 //! Render operations trait for offscreen render targets.
 
 use super::BishopRenderTarget;
+use crate::types::Rect;
 
 /// Room-wide ambient values consumed by the fixed ambient pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,6 +73,8 @@ pub struct LightPassParams {
     pub pixel_size: f32,
     /// World-origin position in destination render-target pixel coordinates.
     pub pixel_grid_origin: [f32; 2],
+    /// Visibility-filter radius in destination render-target pixels; zero keeps shadows hard.
+    pub shadow_softness: f32,
 }
 
 /// One sprite-emission input for the fixed emission pass.
@@ -143,11 +146,16 @@ pub trait RenderOps {
     ) -> Result<(), String>;
 
     /// Generates a light visibility mask from occluder coverage.
+    ///
+    /// `occluder_bounds` is screen-space; `None` means no occluders can block visibility.
+    /// Bounds expand to retain snapped samples for pixelated lights.
     fn apply_light_visibility_mask(
         &mut self,
         occluders: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
+        occluder_bounds: Option<Rect>,
+        pixel_grid_cull_padding: f32,
     ) -> Result<(), String>;
 
     /// Adds one direct light to a previously encoded illumination target.
