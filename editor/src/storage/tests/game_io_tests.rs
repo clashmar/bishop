@@ -1,7 +1,8 @@
 use super::*;
 use engine_core::ecs::{
-    AudioSource, Cover, CoverMode, Occluder, OccluderSource, PointLightLayerScope,
+    AudioSource, Cover, CoverMode, Occluder, OccluderSource, PointLightLayerScope, SpriteId,
 };
+use engine_core::tiles::{TileGrid, TileRegion};
 use engine_core::worlds::{
     BackRoomLayer, InteriorZone, InteriorZoneBounds, InteriorZoneId, InteriorZoneScope,
     LayerCompositionMode,
@@ -124,29 +125,80 @@ fn game_save_load_when_tile_registry_exists_then_loaded_registry_preserves_next_
     set_game_name(test_game.name());
 
     let mut game = create_new_game(test_game.name().to_string());
+    let grid = TileGrid {
+        tile_width: 8,
+        tile_height: 8,
+        margin_x: 2,
+        margin_y: 3,
+        spacing_x: 1,
+        spacing_y: 2,
+    };
+    let set_id = game
+        .tile_registry
+        .create_grid_set("Grassland".to_string(), SpriteId(3), grid, 21, 24)
+        .expect("valid atlas grid should create a set");
+    let set = game
+        .tile_registry
+        .get_set(set_id)
+        .expect("created tile set should exist");
+    let tile_ids = set.tile_ids.clone();
     let occluder = Occluder {
         source: OccluderSource::TileCell,
         layer_scope: PointLightLayerScope::AllVisibleLayers,
     };
     let expected_occluder = tile_definition_component_snapshot(occluder);
-    let tile_id = game.tile_registry.insert(TileDef {
-        sprite_id: SpriteId(3),
-        components: vec![expected_occluder.clone()],
-    });
+    game.tile_registry.replace(
+        tile_ids[2],
+        TileDef {
+            sprite_id: SpriteId(3),
+            components: vec![expected_occluder.clone()],
+        },
+    );
 
     save_game(&game).expect("save should succeed");
     let mut loaded = load_game_by_name(test_game.name()).expect("load should succeed");
 
+    let loaded_set = loaded
+        .tile_registry
+        .get_set(set_id)
+        .expect("tile set should survive game round-trip");
+    assert_eq!(loaded_set.name, "Grassland");
+    assert_eq!(loaded_set.sprite_id, SpriteId(3));
+    assert_eq!(loaded_set.grid, grid);
+    assert_eq!(loaded_set.tile_ids, tile_ids);
+    assert_eq!(loaded_set.region_for(tile_ids[0]), Some(TileRegion {
+        x: 2,
+        y: 3,
+        width: 8,
+        height: 8,
+    }));
+    assert_eq!(loaded_set.region_for(tile_ids[3]), Some(TileRegion {
+        x: 11,
+        y: 13,
+        width: 8,
+        height: 8,
+    }));
     assert!(loaded
         .tile_registry
-        .get(tile_id)
+        .set_for_definition(tile_ids[2])
+        .is_some_and(|set| set.id == set_id));
+    assert!(loaded
+        .tile_registry
+        .get(tile_ids[2])
         .is_some_and(|definition| definition.components == vec![expected_occluder]));
 
-    let next_id = loaded.tile_registry.insert(TileDef {
-        sprite_id: SpriteId(4),
-        components: vec![tile_definition_component_snapshot(Solid(true))],
-    });
-    assert!(next_id.0 > tile_id.0);
+    let next_set_id = loaded
+        .tile_registry
+        .create_grid_set("Next".to_string(), SpriteId(4), grid, 21, 24)
+        .expect("next valid set should be created");
+    assert!(next_set_id.0 > set_id.0);
+    let next_tile_id = loaded
+        .tile_registry
+        .get_set(next_set_id)
+        .and_then(|set| set.tile_ids.first())
+        .copied()
+        .expect("next set should have an entry");
+    assert!(next_tile_id.0 > tile_ids.last().expect("tile set has entries").0);
 }
 
 #[test]

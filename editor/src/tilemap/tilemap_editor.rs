@@ -1,3 +1,4 @@
+use super::brush_preview::{draw_brush_preview, resolve_brush_source};
 use crate::commands::room::*;
 use crate::editor_assets::assets::*;
 use crate::editor_global::{push_command, push_toast};
@@ -55,13 +56,15 @@ impl ModeInfo for TilemapEditorMode {
 pub(crate) struct TilemapUpdateContext<'a> {
     pub(crate) other_bounds: &'a [(Vec2, Vec2)],
     pub(crate) grid_size: f32,
+    pub(crate) tile_registry: &'a TileRegistry,
 }
 
 #[derive(Clone, Copy)]
-struct TilePlacementContext {
+struct TilePlacementContext<'a> {
     room_id: RoomId,
     room_position: Vec2,
     grid_size: f32,
+    tile_registry: &'a TileRegistry,
 }
 
 pub struct TileMapEditor {
@@ -158,6 +161,7 @@ impl TileMapEditor {
                         room_id: room.id,
                         room_position,
                         grid_size: update_ctx.grid_size,
+                        tile_registry: update_ctx.tile_registry,
                     },
                 ),
                 TilemapEditorMode::Exits => self.handle_exit_placement(
@@ -208,6 +212,26 @@ impl TileMapEditor {
                 tile_registry,
                 sprite_manager,
             );
+        }
+        if matches!(self.mode, TilemapEditorMode::Tiles) && !self.is_mouse_over_ui(ctx, camera) {
+            if let Some(tile_id) = self.selected_tile_def {
+                if let Some((sprite_id, source)) = resolve_brush_source(tile_registry, tile_id) {
+                    if let Some((x, y)) = self
+                        .get_hovered_tile(ctx, camera, tilemap, room_position, grid_size)
+                        .and_then(|pos| pos.as_usize())
+                    {
+                        let tile_pos = Vec2::new(x as f32 * grid_size, y as f32 * grid_size)
+                            + room_position;
+                        draw_brush_preview(
+                            ctx,
+                            sprite_manager,
+                            sprite_id,
+                            source,
+                            Rect::new(tile_pos.x, tile_pos.y, grid_size, grid_size),
+                        );
+                    }
+                }
+            }
         }
         draw_exit_placeholders(ctx, &room.exits, room_position, self.active_layer, grid_size);
         self.draw_adjacent_exits(ctx, grid_size);
@@ -376,6 +400,9 @@ impl TileMapEditor {
         let Some(def_id) = self.selected_tile_def else {
             return;
         };
+        if resolve_brush_source(room_ctx.tile_registry, def_id).is_none() {
+            return;
+        }
 
         if ctx.is_mouse_button_down(MouseButton::Left)
             && existing.is_none_or(|tile| tile.definition != def_id)

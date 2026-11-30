@@ -1,5 +1,6 @@
 pub mod details_module;
 pub mod library_module;
+mod set_source_preview;
 
 use self::details_module::TilemapDetailsModule;
 use self::library_module::TilemapLibraryModule;
@@ -17,25 +18,49 @@ const BACKGROUND_SECTION_HEIGHT: f32 = 70.0;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TilemapPaneState {
+    pub(super) selected_set_id: Option<TileSetId>,
     pub(super) selected_tile_id: Option<TileDefId>,
     pub(super) brush_tile_id: Option<TileDefId>,
-    pub(super) pending_select_newest: bool,
+    pub(super) pending_select_newest_set: bool,
     pub(super) pending_delete_set: Option<TileSetId>,
 }
 
-pub(super) fn sorted_tile_ids(tile_registry: &TileRegistry) -> Vec<TileDefId> {
-    let mut tile_ids: Vec<_> = tile_registry.iter().map(|(id, _)| id).collect();
-    tile_ids.sort_by_key(|id| id.0);
-    tile_ids
+pub(super) fn sorted_tile_set_ids(tile_registry: &TileRegistry) -> Vec<TileSetId> {
+    let mut set_ids: Vec<_> = tile_registry.iter_sets().map(|(id, _)| id).collect();
+    set_ids.sort_by_key(|id| id.0);
+    set_ids
 }
 
 impl TilemapPaneState {
-    fn reconcile(&mut self, tile_registry: &TileRegistry) {
-        let tile_ids = sorted_tile_ids(tile_registry);
+    fn select_set(&mut self, tile_registry: &TileRegistry, set_id: TileSetId) {
+        let Some(set) = tile_registry.get_set(set_id) else {
+            return;
+        };
+        self.selected_set_id = Some(set_id);
+        self.selected_tile_id = set.tile_ids.first().copied();
+    }
 
-        if tile_ids.is_empty() {
+    fn select_entry(&mut self, tile_registry: &TileRegistry, tile_id: TileDefId) {
+        let Some(set_id) = tile_registry.set_for_definition(tile_id).map(|set| set.id) else {
+            return;
+        };
+        self.selected_set_id = Some(set_id);
+        self.selected_tile_id = Some(tile_id);
+    }
+
+    fn set_brush_entry(&mut self, tile_registry: &TileRegistry, tile_id: TileDefId) {
+        if tile_registry.set_for_definition(tile_id).is_some() {
+            self.brush_tile_id = Some(tile_id);
+        }
+    }
+
+    fn reconcile(&mut self, tile_registry: &TileRegistry) {
+        let set_ids = sorted_tile_set_ids(tile_registry);
+        if set_ids.is_empty() {
+            self.selected_set_id = None;
             self.selected_tile_id = None;
             self.brush_tile_id = None;
+            self.pending_select_newest_set = false;
             self.pending_delete_set = None;
             return;
         }
@@ -44,27 +69,39 @@ impl TilemapPaneState {
             self.pending_delete_set = None;
         }
 
-        if self.pending_select_newest {
-            let newest_tile_id = tile_ids.last().copied();
-            self.selected_tile_id = newest_tile_id;
-            self.brush_tile_id = newest_tile_id;
-            self.pending_select_newest = false;
+        if self.pending_select_newest_set {
+            if let Some(newest_set_id) = set_ids.last().copied() {
+                self.select_set(tile_registry, newest_set_id);
+                self.brush_tile_id = self.selected_tile_id;
+            }
+            self.pending_select_newest_set = false;
             return;
         }
 
         if self
-            .selected_tile_id
-            .map(|tile_id| tile_registry.get(tile_id).is_none())
-            .unwrap_or(true)
+            .selected_set_id
+            .is_none_or(|set_id| tile_registry.get_set(set_id).is_none())
         {
-            self.selected_tile_id = tile_ids.first().copied();
+            self.select_set(tile_registry, set_ids[0]);
         }
 
-        if self
+        let Some(selected_set_id) = self.selected_set_id else {
+            return;
+        };
+        let selected_entry_is_valid = self
+            .selected_tile_id
+            .and_then(|tile_id| tile_registry.set_for_definition(tile_id))
+            .is_some_and(|set| set.id == selected_set_id);
+        if !selected_entry_is_valid {
+            self.selected_tile_id = tile_registry
+                .get_set(selected_set_id)
+                .and_then(|set| set.tile_ids.first().copied());
+        }
+
+        let brush_is_valid = self
             .brush_tile_id
-            .map(|tile_id| tile_registry.get(tile_id).is_none())
-            .unwrap_or(true)
-        {
+            .is_some_and(|tile_id| tile_registry.set_for_definition(tile_id).is_some());
+        if !brush_is_valid {
             self.brush_tile_id = self.selected_tile_id;
         }
     }
@@ -195,6 +232,130 @@ impl InspectorContent for TilemapProperties {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_core::ecs::SpriteId;
+    use engine_core::tiles::{TileGrid, TileRegion};
+
+    fn create_grid_set(
+        registry: &mut TileRegistry,
+        name: &str,
+        sprite_id: SpriteId,
+        source_width: u32,
+    ) -> (TileSetId, Vec<TileDefId>) {
+        let grid = TileGrid {
+            tile_width: 8,
+            tile_height: 8,
+            margin_x: 0,
+            margin_y: 0,
+            spacing_x: 0,
+            spacing_y: 0,
+        };
+        let Ok(set_id) = registry.create_grid_set(name.to_string(), sprite_id, grid, source_width, 8) else {
+            panic!("valid grid set should be created");
+        };
+        let Some(set) = registry.get_set(set_id) else {
+            panic!("created set should exist");
+        };
+        (set_id, set.tile_ids.clone())
+    }
+
+    #[test]
+    fn tile_palette_when_sets_are_created_then_orders_sets_and_entries_deterministically() {
+        let mut registry = TileRegistry::default();
+        let (first_set, first_entries) = create_grid_set(&mut registry, "First", SpriteId(1), 8);
+        let (second_set, second_entries) = create_grid_set(&mut registry, "Second", SpriteId(2), 16);
+
+        assert_eq!(sorted_tile_set_ids(&registry), vec![first_set, second_set]);
+        assert_eq!(
+            registry.get_set(first_set).map(|set| set.tile_ids.as_slice()),
+            Some(first_entries.as_slice())
+        );
+        assert_eq!(
+            registry.get_set(second_set).map(|set| set.tile_ids.as_slice()),
+            Some(second_entries.as_slice())
+        );
+        let Some(set) = registry.get_set(second_set) else {
+            panic!("second set should exist");
+        };
+        assert_eq!(set.region_for(second_entries[0]), Some(TileRegion { x: 0, y: 0, width: 8, height: 8 }));
+        assert_eq!(set.region_for(second_entries[1]), Some(TileRegion { x: 8, y: 0, width: 8, height: 8 }));
+    }
+
+    #[test]
+    fn tile_palette_when_entry_is_selected_then_active_brush_stays_independent() {
+        let mut registry = TileRegistry::default();
+        let (_, first_entries) = create_grid_set(&mut registry, "First", SpriteId(1), 16);
+        let (_, second_entries) = create_grid_set(&mut registry, "Second", SpriteId(2), 8);
+        let mut state = TilemapPaneState::default();
+
+        state.set_brush_entry(&registry, second_entries[0]);
+        state.select_entry(&registry, first_entries[1]);
+
+        assert_eq!(state.selected_tile_id, Some(first_entries[1]));
+        assert_eq!(state.brush_tile_id, Some(second_entries[0]));
+    }
+
+    #[test]
+    fn tile_palette_when_selected_set_or_entry_is_removed_then_reconciles_state() {
+        let mut registry = TileRegistry::default();
+        let (first_set, first_entries) = create_grid_set(&mut registry, "First", SpriteId(1), 16);
+        let (second_set, second_entries) = create_grid_set(&mut registry, "Second", SpriteId(2), 8);
+        let mut state = TilemapPaneState {
+            selected_set_id: Some(first_set),
+            selected_tile_id: Some(first_entries[1]),
+            brush_tile_id: Some(second_entries[0]),
+            ..Default::default()
+        };
+
+        registry.remove(first_entries[1]);
+        state.reconcile(&registry);
+        assert_eq!(state.selected_set_id, Some(first_set));
+        assert_eq!(state.selected_tile_id, Some(first_entries[0]));
+        assert_eq!(state.brush_tile_id, Some(second_entries[0]));
+
+        registry.remove_set(first_set);
+        state.reconcile(&registry);
+        assert_eq!(state.selected_set_id, Some(second_set));
+        assert_eq!(state.selected_tile_id, Some(second_entries[0]));
+        assert_eq!(state.brush_tile_id, Some(second_entries[0]));
+    }
+
+    #[test]
+    fn tile_palette_when_new_set_is_created_then_selects_it_and_uses_first_entry_as_brush() {
+        let mut registry = TileRegistry::default();
+        create_grid_set(&mut registry, "First", SpriteId(1), 8);
+        let (newest_set, entries) = create_grid_set(&mut registry, "Newest", SpriteId(2), 16);
+        let mut state = TilemapPaneState {
+            pending_select_newest_set: true,
+            ..Default::default()
+        };
+
+        state.reconcile(&registry);
+
+        assert_eq!(state.selected_set_id, Some(newest_set));
+        assert_eq!(state.selected_tile_id, Some(entries[0]));
+        assert_eq!(state.brush_tile_id, Some(entries[0]));
+        assert!(!state.pending_select_newest_set);
+    }
+
+    #[test]
+    fn tile_palette_when_registry_is_empty_then_clears_selection_and_brush() {
+        let registry = TileRegistry::default();
+        let mut state = TilemapPaneState {
+            selected_set_id: Some(TileSetId(1)),
+            selected_tile_id: Some(TileDefId(1)),
+            brush_tile_id: Some(TileDefId(1)),
+            pending_select_newest_set: true,
+            pending_delete_set: Some(TileSetId(1)),
+        };
+
+        state.reconcile(&registry);
+
+        assert_eq!(state.selected_set_id, None);
+        assert_eq!(state.selected_tile_id, None);
+        assert_eq!(state.brush_tile_id, None);
+        assert_eq!(state.pending_delete_set, None);
+        assert!(!state.pending_select_newest_set);
+    }
 
     #[test]
     fn collapse_all_collapses_library_and_details_modules() {

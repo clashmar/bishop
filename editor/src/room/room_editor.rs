@@ -28,6 +28,7 @@ use engine_core::ecs::components::ParticleEmitter;
 use engine_core::ecs::*;
 use engine_core::game::Game;
 use engine_core::rendering::{RenderSystem};
+use engine_core::tiles::TileRegistry;
 use engine_core::storage::editor_config::{get_room_preview, set_room_preview};
 use engine_core::worlds::*;
 use widgets::*;
@@ -62,6 +63,7 @@ pub(crate) struct RoomEditorUpdateState<'a> {
     pub(crate) room_id: RoomId,
     pub(crate) ecs: &'a mut Ecs,
     pub(crate) current_world: &'a mut World,
+    pub(crate) tile_registry: &'a TileRegistry,
     pub(crate) asset_registry: &'a mut AssetRegistry,
     pub(crate) sprite_manager: &'a mut SpriteManager,
     pub(crate) active_prefab_stamp: ActivePrefabStampState,
@@ -191,6 +193,7 @@ impl RoomEditor {
             room_id,
             ecs,
             current_world,
+            tile_registry,
             asset_registry,
             sprite_manager,
             active_prefab_stamp,
@@ -283,6 +286,7 @@ impl RoomEditor {
                     TilemapUpdateContext {
                         other_bounds: &other_bounds,
                         grid_size,
+                        tile_registry,
                     },
                 );
             }

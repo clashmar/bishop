@@ -26,6 +26,17 @@ impl TileMap {
     }
 }
 
+/// Resolves a tile entry to its owning atlas sprite and source rectangle.
+pub fn resolve_tile_atlas_source(
+    registry: &TileRegistry,
+    tile_id: TileDefId,
+) -> Option<(SpriteId, Rect)> {
+    registry.get(tile_id)?;
+    let set = registry.set_for_definition(tile_id)?;
+    let region = set.region_for(tile_id)?;
+    Some((set.sprite_id, region.to_source_rect()))
+}
+
 pub fn draw_room_tile_placements<C: BishopContext>(
     ctx: &mut C,
     ecs: &Ecs,
@@ -95,13 +106,6 @@ pub fn draw_room_tile_placements<C: BishopContext>(
             },
         );
     }
-}
-
-fn resolve_tile_atlas_source(registry: &TileRegistry, tile_id: TileDefId) -> Option<(SpriteId, Rect)> {
-    registry.get(tile_id)?;
-    let set = registry.set_for_definition(tile_id)?;
-    let region = set.region_for(tile_id)?;
-    Some((set.sprite_id, region.to_source_rect()))
 }
 
 #[cfg(test)]
