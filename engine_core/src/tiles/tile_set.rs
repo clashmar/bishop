@@ -1,5 +1,6 @@
 use crate::ecs::SpriteId;
 use crate::tiles::TileDefId;
+use bishop::prelude::Rect;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt::{Display, Formatter};
@@ -36,6 +37,13 @@ pub struct TileRegion {
     pub width: u32,
     /// Region height in source pixels.
     pub height: u32,
+}
+
+impl TileRegion {
+    /// Converts the pixel region to the renderer's source rectangle.
+    pub fn to_source_rect(self) -> Rect {
+        Rect::new(self.x as f32, self.y as f32, self.width as f32, self.height as f32)
+    }
 }
 
 /// Stores the authored name and ordered entries of a tile set.

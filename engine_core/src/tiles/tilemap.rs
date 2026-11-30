@@ -1,7 +1,7 @@
 use crate::assets::sprite_manager::SpriteManager;
-use crate::ecs::{CurrentFrame, Ecs, Pivot, Sprite, TilePlacement};
+use crate::ecs::{CurrentFrame, Ecs, Pivot, Sprite, SpriteId, TilePlacement};
 use crate::rendering::{EntityDrawParams, Renderable, RoomCompositionContext};
-use crate::tiles::TileRegistry;
+use crate::tiles::{TileDefId, TileRegistry};
 use crate::worlds::RoomLayer;
 use bishop::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -42,7 +42,7 @@ pub fn draw_room_tile_placements<C: BishopContext>(
         let Some(tile) = ecs.get::<TilePlacement>(entity) else {
             continue;
         };
-        let Some(tile_def) = tile_registry.get(tile.definition) else {
+        let Some((sprite_id, source)) = resolve_tile_atlas_source(tile_registry, tile.definition) else {
             continue;
         };
 
@@ -82,13 +82,14 @@ pub fn draw_room_tile_placements<C: BishopContext>(
             continue;
         }
 
-        let tex = sprite_manager.get_texture_from_id(ctx, tile_def.sprite_id);
+        let tex = sprite_manager.get_texture_from_id(ctx, sprite_id);
         ctx.draw_texture_ex(
             tex,
             tile_pos.x,
             tile_pos.y,
             color,
             DrawTextureParams {
+                source: Some(source),
                 dest_size: Some(Vec2::new(grid_size, grid_size)),
                 ..Default::default()
             },
@@ -96,13 +97,81 @@ pub fn draw_room_tile_placements<C: BishopContext>(
     }
 }
 
+fn resolve_tile_atlas_source(registry: &TileRegistry, tile_id: TileDefId) -> Option<(SpriteId, Rect)> {
+    registry.get(tile_id)?;
+    let set = registry.set_for_definition(tile_id)?;
+    let region = set.region_for(tile_id)?;
+    Some((set.sprite_id, region.to_source_rect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ecs::CurrentRoom;
-    use crate::tiles::TileDefId;
+    use crate::ecs::SpriteId;
+    use crate::tiles::{TileDef, TileDefId, TileGrid, TileRegion};
     use crate::worlds::room::RoomVariant;
     use crate::worlds::RoomId;
+
+    #[test]
+    fn placed_tile_when_atlas_region_is_set_then_source_rect_matches_entry_region() {
+        let mut registry = TileRegistry::default();
+        let grid = TileGrid {
+            tile_width: 8,
+            tile_height: 8,
+            margin_x: 2,
+            margin_y: 3,
+            spacing_x: 1,
+            spacing_y: 2,
+        };
+        let Ok(set_id) = registry.create_grid_set("Ground".to_string(), SpriteId(7), grid, 21, 24) else {
+            panic!("valid tile set should be created");
+        };
+        let Some(tile_id) = registry.get_set(set_id).and_then(|set| set.tile_ids.get(1)).copied() else {
+            panic!("set should contain a second tile entry");
+        };
+
+        let Some((sprite_id, source)) = resolve_tile_atlas_source(&registry, tile_id) else {
+            panic!("tile entry should resolve its atlas source");
+        };
+
+        assert_eq!(sprite_id, SpriteId(7));
+        assert_eq!(source, Rect::new(11.0, 3.0, 8.0, 8.0));
+    }
+
+    #[test]
+    fn placed_tile_when_definition_is_missing_then_atlas_source_is_not_resolved() {
+        let registry = TileRegistry::default();
+
+        assert!(resolve_tile_atlas_source(&registry, TileDefId(1)).is_none());
+    }
+
+    #[test]
+    fn placed_tile_when_definition_has_no_set_then_atlas_source_is_not_resolved() {
+        let mut registry = TileRegistry::default();
+        let tile_id = registry.insert(TileDef {
+            sprite_id: SpriteId(7),
+            components: Vec::new(),
+        });
+
+        assert!(resolve_tile_atlas_source(&registry, tile_id).is_none());
+    }
+
+    #[test]
+    fn tile_region_when_converted_to_source_rect_then_pixel_bounds_are_preserved() {
+        let source = TileRegion {
+            x: 9,
+            y: 17,
+            width: 8,
+            height: 8,
+        }
+        .to_source_rect();
+
+        assert_eq!(source.x, 9.0);
+        assert_eq!(source.y, 17.0);
+        assert_eq!(source.w, 8.0);
+        assert_eq!(source.h, 8.0);
+    }
 
     #[test]
     fn room_variant_background_is_read_from_room_variant_not_tilemap() {
