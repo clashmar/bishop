@@ -1,7 +1,8 @@
 use super::{registry_errors, AssetKey, AssetKind, AssetRecord};
 use crate::assets::AssetManager;
 use crate::constants::paths::{
-    ASSETS_FOLDER, AUDIO_FOLDER, FONTS_FOLDER, PREFABS_FOLDER, SCRIPTS_FOLDER, TEXT_FOLDER,
+    ANIMATION_CONTROLLERS_FOLDER, ASSETS_FOLDER, AUDIO_FOLDER, FONTS_FOLDER, PREFABS_FOLDER,
+    SCRIPTS_FOLDER, TEXT_FOLDER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -209,6 +210,7 @@ impl AssetRegistry {
             AssetKind::Sound => AUDIO_FOLDER,
             AssetKind::Toml => TEXT_FOLDER,
             AssetKind::Font => FONTS_FOLDER,
+            AssetKind::AnimationController => ANIMATION_CONTROLLERS_FOLDER,
         })
     }
 
@@ -267,6 +269,7 @@ impl AssetRegistry {
             AssetKey::Sound(_) => AssetKind::Sound,
             AssetKey::Toml(_) => AssetKind::Toml,
             AssetKey::Font(_) => AssetKind::Font,
+            AssetKey::AnimationController(_) => AssetKind::AnimationController,
         }
     }
 }

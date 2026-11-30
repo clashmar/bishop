@@ -1,4 +1,5 @@
 use super::registry_errors;
+use crate::animation::controller::AnimationControllerId;
 use crate::constants::extensions;
 use crate::ecs::{ScriptId, SoundId, SpriteId, TomlId};
 use crate::prefab::PrefabId;
@@ -16,6 +17,7 @@ pub enum AssetKey {
     Sound(SoundId),
     Toml(TomlId),
     Font(FontId),
+    AnimationController(AnimationControllerId),
 }
 
 impl From<SpriteId> for AssetKey {
@@ -54,6 +56,12 @@ impl From<FontId> for AssetKey {
     }
 }
 
+impl From<AnimationControllerId> for AssetKey {
+    fn from(value: AnimationControllerId) -> Self {
+        Self::AnimationController(value)
+    }
+}
+
 /// Asset kind metadata stored alongside the canonical project-relative path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AssetKind {
@@ -63,17 +71,19 @@ pub enum AssetKind {
     Sound,
     Toml,
     Font,
+    AnimationController,
 }
 
 impl AssetKind {
     /// Every supported asset kind.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Sprite,
         Self::Script,
         Self::Prefab,
         Self::Sound,
         Self::Toml,
         Self::Font,
+        Self::AnimationController,
     ];
 
     pub(crate) fn validate_extension(self, path: &Path, folder: &Path) -> io::Result<()> {
@@ -103,6 +113,7 @@ impl AssetKind {
             Self::Sound => &[extensions::WAV],
             Self::Toml => &[extensions::TOML],
             Self::Font => &[extensions::TTF, extensions::OTF],
+            Self::AnimationController => &[extensions::ANIMATOR],
         }
     }
 

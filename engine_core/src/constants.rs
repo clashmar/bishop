@@ -53,6 +53,8 @@ pub mod extensions {
     pub const RON: &str = "ron";
     /// Prefab asset files backed by RON text.
     pub const PREFAB: &str = "prefab";
+    /// Animation controller files backed by RON text.
+    pub const ANIMATOR: &str = "animator";
     /// Aseprite source files (stripped on export, not assets).
     pub const ASEPRITE: &str = "aseprite";
     /// Aseprite source files (short extension).
@@ -113,6 +115,9 @@ pub mod paths {
 
     /// Name of the folder that contains menu templates.
     pub const MENUS_FOLDER: &str = "menus";
+
+    /// Name of the folder that contains animation controllers.
+    pub const ANIMATION_CONTROLLERS_FOLDER: &str = "animation_controllers";
 
     /// Name of the audio folder.
     pub const AUDIO_FOLDER: &str = "audio";
