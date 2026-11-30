@@ -17,6 +17,7 @@ mod spot;
 mod tests;
 
 const FULLSCREEN_QUAD_CAMERA_SIZE: (f32, f32) = (1.0, 1.0);
+const SOFT_SHADOW_VISIBILITY: &str = include_str!("../shaders/soft_shadow_visibility.wgsl");
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]

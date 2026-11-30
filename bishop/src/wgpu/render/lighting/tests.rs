@@ -75,9 +75,9 @@ fn occlusion_shader_emits_bounded_hard_visibility_from_binary_alpha() {
     ));
     assert!(occlusion.contains("let coverage = select(0.0, 1.0, occluder_alpha(sample_position) >= 0.5);"));
     assert!(occlusion.contains("return vec4<f32>(coverage, visibility, visibility, visibility);"));
-    assert!(point_light.contains("let center = textureSampleLevel(t_occluders, s_occluders, uv, 0.0);"));
-    assert!(point_light.contains("if params.shadow.x <= 0.0 || center.r >= 0.5"));
-    assert!(point_light.contains("let visibility = filtered_visibility(in.uv);"));
+    assert!(point_light.contains("let visibility = filtered_visibility("));
+    assert!(point_light.contains("params.settings.w > 0.5"));
+    assert!(point_light.contains("params.shadow.x"));
     assert!(point_light.contains("* visibility"));
 }
 
@@ -118,7 +118,7 @@ fn light_pass_spot_source_applies_cone_and_radial_falloff_on_both_backends() {
     assert!(appears_before(
         &wgsl,
         "if distance_to_light > params.geometry_origin_range.z || cone <= 0.0",
-        "let visibility = filtered_visibility(in.uv);",
+        "let visibility = filtered_visibility(",
     ));
     assert!(webgl.contains("u_inner_angle"));
     assert!(webgl.contains("u_outer_angle"));
@@ -126,7 +126,7 @@ fn light_pass_spot_source_applies_cone_and_radial_falloff_on_both_backends() {
     assert!(appears_before(
         &webgl,
         "if (distance_to_light > u_range || cone <= 0.0)",
-        "float visibility = filtered_visibility(v_uv);",
+        "float visibility = filtered_visibility(",
     ));
 }
 
@@ -157,31 +157,43 @@ fn soft_shadow_shaders_preserve_occluders_while_filtering_edges() {
         let wgsl = backend_source(wgsl_path);
         let webgl = backend_source(webgl_path);
 
-        assert!(wgsl.contains("fn filtered_visibility"), "{wgsl_path}");
-        assert!(wgsl.contains("let center = textureSampleLevel(t_occluders, s_occluders, uv, 0.0);"), "{wgsl_path}");
-        assert!(wgsl.contains("center.r >= 0.5"), "{wgsl_path}");
-        assert!(wgsl.contains("sample.r < 0.5"), "{wgsl_path}");
-        assert!(wgsl.contains("i < 24u"), "{wgsl_path}");
-        assert!(wgsl.contains("visibility_sum / visibility_sample_count"), "{wgsl_path}");
-        assert!(webgl.contains("filtered_visibility"), "{webgl_path}");
-        assert!(webgl.contains("vec4 center = texture(u_illumination, uv);"), "{webgl_path}");
-        assert!(webgl.contains("u_shadow_softness <= 0.0 || center.r >= 0.5"), "{webgl_path}");
-        assert!(webgl.contains("visibility_sample.r < 0.5"), "{webgl_path}");
-        assert!(webgl.contains("i < 24"), "{webgl_path}");
-        assert!(webgl.contains("visibility_sum / visibility_sample_count"), "{webgl_path}");
+        assert!(wgsl.contains("filtered_visibility("), "{wgsl_path}");
+        assert!(!wgsl.contains("fn filtered_visibility("), "{wgsl_path}");
+        assert!(!wgsl.contains("let disk = array<vec2<f32>, 24>"), "{wgsl_path}");
+        assert!(webgl.contains("filtered_visibility("), "{webgl_path}");
+        assert!(!webgl.contains("float filtered_visibility("), "{webgl_path}");
+        assert!(!webgl.contains("vec2 disk[24]"), "{webgl_path}");
     }
+
+    let wgsl_filter = backend_source("wgpu/render/shaders/soft_shadow_visibility.wgsl");
+    let webgl_filter = backend_source("web/lighting/soft_shadow_visibility.glsl");
+    assert!(wgsl_filter.contains("fn filtered_visibility("));
+    assert!(wgsl_filter.contains("SOFT_SHADOW_DISK: array<vec2<f32>, 24>"));
+    assert!(wgsl_filter.contains("shadow_softness <= 0.0 || center.r >= 0.5"));
+    assert!(wgsl_filter.contains("if sample.r < 0.5"));
+    assert!(wgsl_filter.contains("i < 24u"));
+    assert!(webgl_filter.contains("float filtered_visibility("));
+    assert!(webgl_filter.contains("const vec2 SOFT_SHADOW_DISK[24]"));
+    assert!(webgl_filter.contains("shadow_softness <= 0.0 || center.r >= 0.5"));
+    assert!(webgl_filter.contains("if (visibility_sample.r < 0.5)"));
+    assert!(webgl_filter.contains("i < 24"));
+    let webgl_program = backend_source("web/lighting/program.rs");
+    assert!(webgl_program.contains("add_shared_visibility_shader(fragment_source, kind)?"));
+    assert!(webgl_program.contains("include_str!(\"soft_shadow_visibility.glsl\")"));
+    let wgpu_lighting = backend_source("wgpu/render/lighting/mod.rs");
+    assert!(wgpu_lighting.contains("SOFT_SHADOW_VISIBILITY: &str"));
 
     let point_wgsl = backend_source("wgpu/render/shaders/point_light.wgsl");
     let point_webgl = backend_source("web/lighting/point.rs");
     assert!(appears_before(
         &point_wgsl,
         "if radius <= 0.0 || distance_to_light > radius",
-        "let visibility = filtered_visibility(in.uv);",
+        "let visibility = filtered_visibility(",
     ));
     assert!(appears_before(
         &point_webgl,
         "if (distance_to_light > radius)",
-        "direct_radiance *= filtered_visibility(v_uv);",
+        "direct_radiance *= filtered_visibility(",
     ));
 
     let area_wgsl = backend_source("wgpu/render/shaders/area_light.wgsl");
@@ -189,12 +201,12 @@ fn soft_shadow_shaders_preserve_occluders_while_filtering_edges() {
     assert!(appears_before(
         &area_wgsl,
         "if distance_to_source > params.geometry_rotation_range.y",
-        "let visibility = filtered_visibility(in.uv);",
+        "let visibility = filtered_visibility(",
     ));
     assert!(appears_before(
         &area_webgl,
         "if (distance_to_source > u_range)",
-        "float visibility = filtered_visibility(v_uv);",
+        "float visibility = filtered_visibility(",
     ));
 }
 
@@ -208,15 +220,15 @@ fn area_light_uses_continuous_rectangle_radiance_and_area_visibility() {
     assert!(wgsl.contains("abs(local_position) - half_size"));
     assert!(wgsl.contains("length(max(rectangle_offset, vec2<f32>(0.0)))"));
     assert!(!wgsl.contains("sample_offsets"));
-    assert!(wgsl.contains("let visibility = filtered_visibility(in.uv);"));
-    assert_eq!(wgsl.matches("filtered_visibility(in.uv)").count(), 1);
+    assert!(wgsl.contains("let visibility = filtered_visibility("));
+    assert_eq!(wgsl.matches("let visibility = filtered_visibility(").count(), 1);
 
     assert!(webgl.contains("float distance_to_rectangle(vec2 pixel_position)"));
     assert!(webgl.contains("float distance_to_source = distance_to_rectangle(pixel_position);"));
     assert!(webgl.contains("abs(local_position) - half_size"));
     assert!(webgl.contains("length(max(rectangle_offset, vec2(0.0)))"));
     assert!(!webgl.contains("SAMPLE_OFFSETS"));
-    assert!(webgl.contains("float visibility = filtered_visibility(v_uv);"));
+    assert!(webgl.contains("float visibility = filtered_visibility("));
 
     let wgsl_visibility = backend_source("wgpu/render/shaders/occlusion.wgsl");
     let webgl_visibility = backend_source("web/lighting/occlusion.rs");

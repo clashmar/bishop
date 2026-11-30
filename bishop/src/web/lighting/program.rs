@@ -58,7 +58,10 @@ impl PassProgram {
         fragment_source: &str,
         kind: PassKind,
     ) -> Result<Self, String> {
-        let program = unsafe { super::link_program(&owner.gl, super::VERTEX_SHADER, fragment_source)? };
+        let fragment_source = add_shared_visibility_shader(fragment_source, kind)?;
+        let program = unsafe {
+            super::link_program(&owner.gl, super::VERTEX_SHADER, &fragment_source)?
+        };
         let gl = &owner.gl;
         let locations = unsafe {
             (
@@ -167,6 +170,19 @@ impl PassProgram {
             range,
         })
     }
+}
+
+fn add_shared_visibility_shader(fragment_source: &str, kind: PassKind) -> Result<String, String> {
+    if !matches!(kind, PassKind::Point | PassKind::Spot | PassKind::Area) {
+        return Ok(fragment_source.to_owned());
+    }
+    let Some((version, body)) = fragment_source.split_once("precision highp float;\n") else {
+        return Err(format!("WebGL2 {} shader is missing its precision declaration", kind.name()));
+    };
+    Ok(format!(
+        "{version}precision highp float;\n{}\n{body}",
+        include_str!("soft_shadow_visibility.glsl"),
+    ))
 }
 
 impl Drop for PassProgram {

@@ -1,6 +1,6 @@
 use super::super::fullscreen_quad::FullscreenQuadRenderer;
 use super::super::render_target::BishopRenderTarget;
-use super::PassPipeline;
+use super::{PassPipeline, SOFT_SHADOW_VISIBILITY};
 use crate::material::{LightPassGeometry, LightPassParams};
 use bytemuck::{Pod, Zeroable};
 
@@ -33,7 +33,10 @@ impl AreaLightPass {
             camera_layout,
             std::mem::size_of::<AreaLightUniforms>() as u64,
             "area_light_pass",
-            format!("{vertex}\n{}", include_str!("../shaders/area_light.wgsl")),
+            format!(
+                "{vertex}\n{SOFT_SHADOW_VISIBILITY}\n{}",
+                include_str!("../shaders/area_light.wgsl"),
+            ),
         );
         Self { pipeline }
     }
