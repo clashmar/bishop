@@ -66,6 +66,36 @@ impl TileRegistry {
         self.sets.get(set_id)
     }
 
+    /// Renames a tile set and returns its previous name.
+    pub fn rename_set(&mut self, id: TileSetId, name: String) -> Option<String> {
+        let set = self.sets.get_mut(&id)?;
+        Some(std::mem::replace(&mut set.name, name))
+    }
+
+    /// Removes a tile set and all definitions owned by it.
+    pub fn remove_set(&mut self, id: TileSetId) -> Option<(TileSet, Vec<(TileDefId, TileDef)>)> {
+        let set = self.sets.remove(&id)?;
+        let mut definitions = Vec::with_capacity(set.tile_ids.len());
+        for tile_id in &set.tile_ids {
+            self.tile_set_by_definition.remove(tile_id);
+            if let Some(definition) = self.definitions.remove(tile_id) {
+                definitions.push((*tile_id, definition));
+            }
+        }
+        Some((set, definitions))
+    }
+
+    /// Restores a tile set with its existing definition IDs and metadata.
+    pub fn restore_set(&mut self, set: TileSet, definitions: Vec<(TileDefId, TileDef)>) {
+        self.next_tile_set_id = self.next_tile_set_id.max(set.id.0 + 1);
+        for (tile_id, definition) in definitions {
+            self.next_tile_def_id = self.next_tile_def_id.max(tile_id.0 + 1);
+            self.definitions.insert(tile_id, definition);
+            self.tile_set_by_definition.insert(tile_id, set.id);
+        }
+        self.sets.insert(set.id, set);
+    }
+
     /// Returns an iterator over stored tile sets.
     pub fn iter_sets(&self) -> impl Iterator<Item = (TileSetId, &TileSet)> {
         self.sets.iter().map(|(&id, set)| (id, set))

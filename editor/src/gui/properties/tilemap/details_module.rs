@@ -1,5 +1,5 @@
 use super::TilemapPaneState;
-use crate::commands::tilemap::UpdateTileDefinitionCmd;
+use crate::commands::tilemap::UpdateTileSetCmd;
 use crate::editor_global::{push_command, push_toast};
 use crate::shared::scene_ui::inspector::InspectorContext;
 use bishop::prelude::*;
@@ -11,7 +11,6 @@ use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::ecs::inspector::module::InspectorModule;
 use engine_core::ecs::{Ecs, Entity, SpriteId, TilePlacement};
 use engine_core::game::GameCtxMut;
-use engine_core::storage::assets_folder;
 use engine_core::tiles::{
     TileDef, TileDefId, add_tile_definition_component_by_type_name,
     capture_tile_definition_components, remove_tile_definition_component_by_type_name,
@@ -189,8 +188,15 @@ impl TileDefinitionComponentEditor {
         if !any_module_editing {
             if let Some(before) = self.pending_before.take() {
                 if before != after_frame {
-                    self.awaiting_apply = Some(after_frame.clone());
-                    push_command(Box::new(UpdateTileDefinitionCmd::new(tile_id, before, after_frame)));
+                    if let Some(set) = game_ctx.tile_registry.set_for_definition(tile_id).cloned() {
+                        self.awaiting_apply = Some(after_frame.clone());
+                        push_command(Box::new(UpdateTileSetCmd::new(
+                            set.id,
+                            set.name.clone(),
+                            set.name,
+                            vec![(tile_id, before, after_frame)],
+                        )));
+                    }
                 }
             }
         }
@@ -308,7 +314,6 @@ impl TileDefinitionComponentEditor {
 
 /// Tile-definition sprite and component details for the selected tile definition.
 pub struct TilemapDetailsModule {
-    sprite_picker_id: WidgetId,
     has_selection: bool,
     component_editor: TileDefinitionComponentEditor,
     expanded_module_rect: Option<Rect>,
@@ -317,7 +322,6 @@ pub struct TilemapDetailsModule {
 impl TilemapDetailsModule {
     pub fn new() -> Self {
         Self {
-            sprite_picker_id: WidgetId::default(),
             has_selection: false,
             component_editor: TileDefinitionComponentEditor::new(),
             expanded_module_rect: None,
@@ -336,11 +340,6 @@ impl TilemapDetailsModule {
         self.expanded_module_rect.take()
     }
 
-    fn push_update_if_changed(tile_id: TileDefId, before: TileDef, after: TileDef) {
-        if before != after {
-            push_command(Box::new(UpdateTileDefinitionCmd::new(tile_id, before, after)));
-        }
-    }
 }
 
 impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
@@ -379,10 +378,35 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
             return;
         };
 
+        let Some(set) = game_ctx.tile_registry.set_for_definition(tile_id).cloned() else {
+            self.has_selection = false;
+            self.component_editor.clear_selection();
+            ctx.draw_text(
+                "Selected tile is not owned by a set",
+                rect.x,
+                rect.y + 20.0,
+                layout::DEFAULT_FONT_SIZE_16,
+                colors::DEFAULT_TEXT_COLOR,
+            );
+            return;
+        };
+        let Some(source) = set.region_for(tile_id).map(|region| region.to_source_rect()) else {
+            self.has_selection = false;
+            self.component_editor.clear_selection();
+            ctx.draw_text(
+                "Selected tile has no atlas region",
+                rect.x,
+                rect.y + 20.0,
+                layout::DEFAULT_FONT_SIZE_16,
+                colors::DEFAULT_TEXT_COLOR,
+            );
+            return;
+        };
+
         self.has_selection = true;
 
         ctx.draw_text(
-            &format!("Editing Tile {}", tile_id.0),
+            &format!("{} · Tile {}", set.name, tile_id.0),
             rect.x,
             rect.y + 18.0,
             layout::DEFAULT_FONT_SIZE_16,
@@ -390,34 +414,13 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
         );
 
         let sprite_row_y = rect.y + TOP_LABEL_HEIGHT + ROW_GAP;
-        let sprite_button_rect = Rect::new(
+        ctx.draw_text(
+            &format!("Sprite {}", set.sprite_id.0),
             rect.x,
-            sprite_row_y,
-            rect.w - PREVIEW_SIZE - ROW_GAP,
-            layout::DEFAULT_FIELD_HEIGHT,
+            sprite_row_y + layout::DEFAULT_FIELD_HEIGHT * 0.7,
+            layout::DEFAULT_FONT_SIZE_16,
+            colors::DEFAULT_TEXT_COLOR,
         );
-        if Button::new(sprite_button_rect, "Pick Sprite")
-            .interaction_id(self.sprite_picker_id)
-            .show_native_dialog(ctx)
-        {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("PNG images", &["png"])
-                .set_directory(assets_folder())
-                .pick_file()
-            {
-                let asset_registry = &mut *game_ctx.asset_registry;
-                let sprite_manager = &mut *game_ctx.sprite_manager;
-                let normalized_path = sprite_manager.normalize_path(path);
-                if let Some(sprite_id) =
-                    sprite_manager.get_or_load(asset_registry, ctx, &normalized_path)
-                {
-                    let mut after = before.clone();
-                    after.sprite_id = sprite_id;
-                    Self::push_update_if_changed(tile_id, before.clone(), after);
-                }
-            }
-        }
-
         let preview_rect = Rect::new(
             rect.x + rect.w - PREVIEW_SIZE,
             sprite_row_y,
@@ -426,13 +429,14 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
         );
         let texture = game_ctx
             .sprite_manager
-            .get_texture_from_id(ctx, before.sprite_id);
+            .get_texture_from_id(ctx, set.sprite_id);
         ctx.draw_texture_ex(
             texture,
             preview_rect.x,
             preview_rect.y,
             Color::WHITE,
             DrawTextureParams {
+                source: Some(source),
                 dest_size: Some(vec2(preview_rect.w, preview_rect.h)),
                 ..Default::default()
             },

@@ -9,7 +9,7 @@ use crate::shared::scene_ui::inspector::{InspectorContent, InspectorContext, Ins
 use crate::tilemap::background_module::BackgroundModule;
 use bishop::prelude::*;
 use engine_core::game::GameCtxMut;
-use engine_core::tiles::{TileDefId, TileRegistry};
+use engine_core::tiles::{TileDefId, TileRegistry, TileSetId};
 use widgets::constants::layout;
 
 const OUTER_PADDING: f32 = 10.0;
@@ -20,6 +20,7 @@ pub(super) struct TilemapPaneState {
     pub(super) selected_tile_id: Option<TileDefId>,
     pub(super) brush_tile_id: Option<TileDefId>,
     pub(super) pending_select_newest: bool,
+    pub(super) pending_delete_set: Option<TileSetId>,
 }
 
 pub(super) fn sorted_tile_ids(tile_registry: &TileRegistry) -> Vec<TileDefId> {
@@ -35,7 +36,12 @@ impl TilemapPaneState {
         if tile_ids.is_empty() {
             self.selected_tile_id = None;
             self.brush_tile_id = None;
+            self.pending_delete_set = None;
             return;
+        }
+
+        if self.pending_delete_set.is_some_and(|set_id| tile_registry.get_set(set_id).is_none()) {
+            self.pending_delete_set = None;
         }
 
         if self.pending_select_newest {
