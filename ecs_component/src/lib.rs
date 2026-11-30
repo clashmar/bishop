@@ -1,5 +1,8 @@
 // ecs_component/src/lib.rs
 extern crate proc_macro;
+
+mod reflect_support;
+
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::parse::Parse;
@@ -21,6 +24,7 @@ struct EcsComponentArgs {
     on_insert: Option<syn::Ident>,
     on_remove: Option<syn::Ident>,
     guarded: bool,
+    condition_reflection: bool,
 }
 
 impl Parse for EcsComponentArgs {
@@ -32,6 +36,7 @@ impl Parse for EcsComponentArgs {
         let mut on_insert = None;
         let mut on_remove = None;
         let mut guarded = false;
+        let mut condition_reflection = false;
 
         while !input.is_empty() {
             let ident: syn::Ident = input.parse()?;
@@ -39,6 +44,8 @@ impl Parse for EcsComponentArgs {
             // guarded is a flag without a value
             if ident == "guarded" {
                 guarded = true;
+            } else if ident == "condition_reflection" {
+                condition_reflection = true;
             } else if ident == "on_insert" {
                 // on_insert requires a value
                 let _eq: Token![=] = input.parse()?;
@@ -66,7 +73,7 @@ impl Parse for EcsComponentArgs {
                 } else {
                     return Err(syn::Error::new(
                         ident.span(),
-                        "Expected 'deps', 'post_create', 'post_remove', 'lua_api', 'on_insert', 'on_remove', or 'guarded'",
+                        "Expected 'deps', 'post_create', 'post_remove', 'lua_api', 'on_insert', 'on_remove', 'guarded', or 'condition_reflection'",
                     ));
                 }
             }
@@ -84,6 +91,7 @@ impl Parse for EcsComponentArgs {
             on_insert,
             on_remove,
             guarded,
+            condition_reflection,
         })
     }
 }
@@ -100,12 +108,15 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
             on_insert: None,
             on_remove: None,
             guarded: false,
+            condition_reflection: false,
         }
     } else {
         parse_macro_input!(args as EcsComponentArgs)
     };
 
     let input = parse_macro_input!(input as DeriveInput);
+    let (condition_field, condition_fields) =
+        reflect_support::callbacks(&input.ident, args.condition_reflection);
     let name = &input.ident;
     let vis = &input.vis;
     let attrs = &input.attrs;
@@ -413,6 +424,8 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
                 on_remove: #on_remove_fn,
                 guarded: #guarded,
                 deps: &[#(<#deps>::TYPE_NAME),*],
+                condition_field: #condition_field,
+                condition_fields: #condition_fields,
             }
         }
     };

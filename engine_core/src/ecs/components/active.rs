@@ -1,10 +1,15 @@
-use crate::ecs::reflect_field::{FieldInfo, Reflect, ReflectField};
+use crate::ecs::reflect_field::{
+    ConditionFieldDescriptor, ConditionFieldType, ConditionFieldValue, FieldInfo, Reflect,
+    ReflectField,
+};
 use crate::inspector_module;
 use ecs_component::ecs_component;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+const ACTIVE_VALUE_FIELD: &str = "value";
+
 /// Marks an entity as active for simulation systems.
-#[ecs_component]
+#[ecs_component(condition_reflection)]
 #[derive(Debug, Clone, Copy)]
 pub struct Active {
     /// Authored activation state.
@@ -62,7 +67,22 @@ impl<'de> Deserialize<'de> for Active {
 
 impl Reflect for Active {
     fn fields(&mut self) -> Vec<FieldInfo<'_>> {
-        vec![bool::field_info(&mut self.active, "value")]
+        vec![bool::field_info(&mut self.active, ACTIVE_VALUE_FIELD)]
+    }
+
+    fn condition_field(&self, name: &str) -> Option<ConditionFieldValue<'_>> {
+        match name {
+            ACTIVE_VALUE_FIELD => Some(ConditionFieldValue::Bool(self.active)),
+            _ => None,
+        }
+    }
+
+    fn condition_fields() -> &'static [ConditionFieldDescriptor] {
+        static FIELDS: [ConditionFieldDescriptor; 1] = [ConditionFieldDescriptor {
+            name: ACTIVE_VALUE_FIELD,
+            value_type: ConditionFieldType::Bool,
+        }];
+        &FIELDS
     }
 }
 
