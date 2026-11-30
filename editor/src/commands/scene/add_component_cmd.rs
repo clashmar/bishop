@@ -4,7 +4,7 @@ use crate::commands::scene::component_dependency_cleanup::{
     present_dependency_closure,
     prune_recorded_dependency_components,
 };
-use crate::commands::scene::context::{with_scene_ctx, with_scene_ecs};
+use crate::commands::scene::context::with_scene_ctx;
 use crate::prefab::instance_sync::sync_prefab_overrides_for_entity;
 use crate::with_editor;
 use engine_core::ecs::*;
@@ -37,28 +37,36 @@ impl EditorCommand for AddComponentCmd {
         let mode = self.mode;
         let created_dependency_type_names = &mut self.created_dependency_type_names;
         with_editor(|editor| {
-            with_scene_ecs(editor, mode, |ecs| {
+            with_scene_ctx(editor, mode, |ctx| {
                 created_dependency_type_names.clear();
 
                 // FLAG: If we start adding more special cases
                 // consider defining this behaviour on the component
                 if type_name == CurrentRoom::TYPE_NAME {
                     if let EditorMode::Room(room_id) = mode {
-                        ecs.set_current_room(entity, room_id);
+                        ctx.ecs().set_current_room(entity, room_id);
                     }
                     return;
                 }
 
                 if let Some(reg) = COMPONENTS.iter().find(|r| r.type_name == type_name) {
                     let before_dependencies: HashSet<_> =
-                        present_dependency_closure(ecs, entity, type_name)
+                        present_dependency_closure(ctx.ecs(), entity, type_name)
                             .into_iter()
                             .collect();
-                    (reg.factory)(ecs, entity);
-                    *created_dependency_type_names = present_dependency_closure(ecs, entity, type_name)
-                        .into_iter()
-                        .filter(|dependency| !before_dependencies.contains(dependency))
-                        .collect();
+                    (reg.factory)(ctx.ecs(), entity);
+
+                    if (reg.has)(ctx.ecs(), entity) {
+                        let mut component = (reg.clone)(ctx.ecs(), entity);
+                        (reg.post_create)(&mut *component, &entity, ctx);
+                        (reg.inserter)(ctx.ecs(), entity, component);
+                    }
+
+                    *created_dependency_type_names =
+                        present_dependency_closure(ctx.ecs(), entity, type_name)
+                            .into_iter()
+                            .filter(|dependency| !before_dependencies.contains(dependency))
+                            .collect();
                 }
             });
             if matches!(mode, EditorMode::Room(_)) {
@@ -111,8 +119,47 @@ impl EditorCommand for AddComponentCmd {
 mod tests {
     use super::*;
     use crate::app::Editor;
+    use crate::commands::scene::RemoveComponentCmd;
     use crate::editor_global::{reset_services, set_editor, with_editor};
     use engine_core::worlds::*;
+
+    #[test]
+    fn adding_animation_after_sprite_removal_initializes_animation_runtime() {
+        reset_services();
+        let mut editor = make_editor_with_world();
+        let sprite = Sprite::default();
+        let entity = editor
+            .game
+            .ecs
+            .create_entity()
+            .with(sprite.clone())
+            .finish();
+        let snapshot = ron::to_string(&sprite).expect("Sprite should serialize");
+        set_editor(editor);
+
+        RemoveComponentCmd::new(
+            entity,
+            EditorMode::Room(RoomId(1)),
+            Sprite::TYPE_NAME,
+            snapshot,
+        )
+        .execute();
+        AddComponentCmd::new(
+            entity,
+            EditorMode::Room(RoomId(1)),
+            Animation::TYPE_NAME,
+        )
+        .execute();
+
+        with_editor(|editor| {
+            let animation = editor
+                .game
+                .ecs
+                .get::<Animation>(entity)
+                .expect("Animation should be added");
+            assert_eq!(animation.speed_multiplier, 1.0);
+        });
+    }
 
     #[test]
     fn undoing_component_add_removes_auto_created_dependency_graph() {
