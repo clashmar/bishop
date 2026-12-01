@@ -1,3 +1,4 @@
+use crate::animation::controller::ControllerPlayback;
 use crate::animation::{ClipId, resolve_sprite_id};
 use crate::assets::AssetRegistry;
 use crate::assets::sprite_manager::SpriteManager;
@@ -67,7 +68,19 @@ pub fn update_entity_animations(
         let Some(clip) = animation.clips.get(current_id) else {
             continue;
         };
+        let looping = animation
+            .controller_runtime
+            .filter(|runtime| {
+                animation.controller == Some(runtime.controller_id) && !animation.controller_override
+            })
+            .map(|runtime| runtime.playback == ControllerPlayback::Loop)
+            .unwrap_or(clip.looping);
+
         let clip_state = animation.states.get_mut(current_id).unwrap();
+
+        if looping {
+            clip_state.finished = false;
+        }
 
         // Advance the timer with speed multiplier applied (0.0 means default speed of 1.0)
         let speed = if animation.speed_multiplier == 0.0 {
@@ -98,7 +111,7 @@ pub fn update_entity_animations(
                 clip_state.col = 0;
                 clip_state.row += 1;
                 if clip_state.row >= clip.rows {
-                    if clip.looping {
+                    if looping {
                         clip_state.row = 0;
                     } else {
                         clip_state.finished = true;

@@ -5,6 +5,7 @@ use crate::constants::{extensions, paths};
 use std::path::PathBuf;
 
 mod animation_component_tests;
+mod evaluator_tests;
 mod loader_tests;
 
 fn controller_fixture() -> AnimationController {

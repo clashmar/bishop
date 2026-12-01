@@ -47,7 +47,7 @@ fn source_with_file(path: &Path, bytes: Vec<u8>) -> Result<ResourceSource, Box<d
     )?)
 }
 
-fn register_controller(
+pub(super) fn register_controller(
     id: AnimationControllerId,
     controller: &AnimationController,
 ) -> Result<(AssetRegistry, PathBuf, ResourceSource), Box<dyn std::error::Error>> {
@@ -182,12 +182,20 @@ fn get_or_load_rejects_invalid_controller_structure(
     let mut empty_conditions = controller_fixture();
     empty_conditions.transitions[0].conditions.clear();
 
+    let mut invalid_self_transition = controller_fixture();
+    invalid_self_transition.transitions[0].target = AnimationStateId(2);
+
+    let mut invalid_loop_completion = controller_fixture();
+    invalid_loop_completion.transitions[0].source = TransitionSource::State(AnimationStateId(1));
+
     let invalid_definitions = [
         (AnimationControllerId(24), duplicate_state),
         (AnimationControllerId(25), missing_entry),
         (AnimationControllerId(26), invalid_source),
         (AnimationControllerId(27), invalid_target),
         (AnimationControllerId(28), empty_conditions),
+        (AnimationControllerId(34), invalid_self_transition),
+        (AnimationControllerId(35), invalid_loop_completion),
     ];
 
     for (id, definition) in invalid_definitions {
