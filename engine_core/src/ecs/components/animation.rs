@@ -1,3 +1,6 @@
+use crate::animation::controller::{
+    AnimationControllerDiagnostic, AnimationControllerId, AnimationControllerRuntime,
+};
 use crate::animation::{ClipDef, ClipId, ClipState, VariantFolder, resolve_sprite_id, sprite_path};
 use crate::assets::AssetRegistry;
 use crate::assets::sprite_manager::SpriteManager;
@@ -22,6 +25,8 @@ pub struct Animation {
         deserialize_with = "crate::storage::ordered_map::deserialize"
     )]
     pub clips: HashMap<ClipId, ClipDef>,
+    /// Reusable controller assigned to this animation.
+    pub controller: Option<AnimationControllerId>,
     /// Which animation variant to show.
     pub variant: VariantFolder,
     /// Which clip is currently active.
@@ -39,6 +44,18 @@ pub struct Animation {
     /// Playback speed multiplier (runtime state, defaults to 1.0).
     #[serde(skip)]
     pub speed_multiplier: f32,
+    /// Active controller state and playback policy.
+    #[ecs_component(skip_lua)]
+    #[serde(skip)]
+    pub controller_runtime: Option<AnimationControllerRuntime>,
+    /// Whether a manual clip selection temporarily overrides the controller.
+    #[ecs_component(skip_lua)]
+    #[serde(skip)]
+    pub controller_override: bool,
+    /// Current controller load or validation diagnostic.
+    #[ecs_component(skip_lua)]
+    #[serde(skip)]
+    pub controller_diagnostic: Option<AnimationControllerDiagnostic>,
 }
 
 impl Animation {
@@ -75,6 +92,41 @@ impl Animation {
         if let Some(state) = self.states.get_mut(id) {
             *state = ClipState::default();
         }
+        if self.controller.is_some() {
+            self.controller_override = true;
+        }
+    }
+
+    /// Selects and restarts a clip for a controller state.
+    pub fn enter_controller_state(
+        &mut self,
+        clip_id: &ClipId,
+        runtime: AnimationControllerRuntime,
+    ) -> bool {
+        if self.controller != Some(runtime.controller_id) || !self.clips.contains_key(clip_id) {
+            return false;
+        }
+
+        self.current = Some(clip_id.clone());
+        *self.states.entry(clip_id.clone()).or_default() = ClipState::default();
+        self.controller_runtime = Some(runtime);
+        self.controller_override = false;
+        self.controller_diagnostic = None;
+        true
+    }
+
+    /// Resumes a controller clip without resetting its paused progress.
+    pub fn resume_controller_clip(&mut self, clip_id: &ClipId) -> bool {
+        let Some(runtime) = self.controller_runtime else {
+            return false;
+        };
+        if self.controller != Some(runtime.controller_id) || !self.clips.contains_key(clip_id) {
+            return false;
+        }
+
+        self.current = Some(clip_id.clone());
+        self.controller_override = false;
+        true
     }
 
     /// Clear the active clip.

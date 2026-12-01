@@ -1,23 +1,26 @@
 use super::*;
+use crate::animation::ClipId;
 use crate::assets::{AssetKey, AssetKind, AssetRegistry};
 use crate::constants::{extensions, paths};
 use std::path::PathBuf;
 
-#[test]
-fn animation_controller_round_trips_through_ron() -> Result<(), Box<dyn std::error::Error>> {
-    let controller = AnimationController {
+mod animation_component_tests;
+mod loader_tests;
+
+fn controller_fixture() -> AnimationController {
+    AnimationController {
         entry_state: AnimationStateId(1),
         states: vec![
             AnimationState {
                 id: AnimationStateId(1),
                 name: "Idle".to_owned(),
-                clip_slot: AnimationClipSlotId("locomotion/idle".to_owned()),
+                clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
             },
             AnimationState {
                 id: AnimationStateId(2),
                 name: "Stand".to_owned(),
-                clip_slot: AnimationClipSlotId("locomotion/stand".to_owned()),
+                clip: ClipId::Custom("Stand".to_owned()),
                 playback: ControllerPlayback::Once,
             },
         ],
@@ -27,7 +30,12 @@ fn animation_controller_round_trips_through_ron() -> Result<(), Box<dyn std::err
             conditions: vec![TransitionCondition::ClipFinished],
             reenter: false,
         }],
-    };
+    }
+}
+
+#[test]
+fn animation_controller_round_trips_through_ron() -> Result<(), Box<dyn std::error::Error>> {
+    let controller = controller_fixture();
 
     let serialized = ron::to_string(&controller)?;
     let decoded: AnimationController = ron::from_str(&serialized)?;
@@ -37,29 +45,7 @@ fn animation_controller_round_trips_through_ron() -> Result<(), Box<dyn std::err
 
 #[test]
 fn animation_state_rename_preserves_numeric_transition_ids() {
-    let mut controller = AnimationController {
-        entry_state: AnimationStateId(1),
-        states: vec![
-            AnimationState {
-                id: AnimationStateId(1),
-                name: "Idle".to_owned(),
-                clip_slot: AnimationClipSlotId("locomotion/idle".to_owned()),
-                playback: ControllerPlayback::Loop,
-            },
-            AnimationState {
-                id: AnimationStateId(2),
-                name: "Stand".to_owned(),
-                clip_slot: AnimationClipSlotId("locomotion/stand".to_owned()),
-                playback: ControllerPlayback::Once,
-            },
-        ],
-        transitions: vec![AnimationTransition {
-            source: TransitionSource::State(AnimationStateId(2)),
-            target: AnimationStateId(1),
-            conditions: vec![TransitionCondition::ClipFinished],
-            reenter: false,
-        }],
-    };
+    let mut controller = controller_fixture();
 
     controller.states[1].name = "Stand Transition".to_owned();
 

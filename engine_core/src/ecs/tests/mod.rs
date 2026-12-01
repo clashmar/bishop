@@ -20,6 +20,7 @@ fn lifecycle_on_remove(comp: &mut LifecycleMarker, _entity: &Entity, _ecs: &mut 
     comp.remove_count += 1;
 }
 
+mod component_lua_tests;
 mod component_reflection_tests;
 mod ecs_tests;
 mod particle_emitter_tests;

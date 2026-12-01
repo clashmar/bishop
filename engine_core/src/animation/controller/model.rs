@@ -20,13 +20,6 @@ pub struct AnimationStateId(
     pub u32,
 );
 
-/// Identifies a logical clip slot used by a controller state.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
-pub struct AnimationClipSlotId(
-    /// Authored logical slot name.
-    pub String,
-);
-
 /// Defines states and ordered transitions for an animation controller.
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct AnimationController {
@@ -45,8 +38,8 @@ pub struct AnimationState {
     pub id: AnimationStateId,
     /// Author-facing display name.
     pub name: String,
-    /// Logical clip slot bound by each controlled entity.
-    pub clip_slot: AnimationClipSlotId,
+    /// Animation clip selected while this state is active.
+    pub clip: ClipId,
     /// Playback policy used while this state is active.
     pub playback: ControllerPlayback,
 }
@@ -123,26 +116,17 @@ pub enum ConditionValue {
     EnumVariant(String),
 }
 
-/// Binds one controller clip slot to an entity's animation clip.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-pub struct AnimationClipBinding {
-    /// Logical controller slot being bound.
-    pub slot: AnimationClipSlotId,
-    /// Entity-local animation clip used for the slot.
-    pub clip: ClipId,
-}
-
 /// Defines whether a controller state loops or plays once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum ControllerPlayback {
-    /// Repeats the bound clip.
+    /// Repeats the state's clip.
     Loop,
-    /// Plays the bound clip once.
+    /// Plays the state's clip once.
     Once,
 }
 
 /// Describes a controller load or runtime validation failure.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct AnimationControllerDiagnostic {
     /// Controller asset associated with the diagnostic.
     pub controller_id: AnimationControllerId,
@@ -153,7 +137,7 @@ pub struct AnimationControllerDiagnostic {
 }
 
 /// Tracks the currently active controller state for one animation instance.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct AnimationControllerRuntime {
     /// Controller asset driving this instance.
     pub controller_id: AnimationControllerId,

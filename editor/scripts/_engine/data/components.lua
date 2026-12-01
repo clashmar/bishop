@@ -10,6 +10,7 @@
 
 ---@class Animation
 ---@field clips table
+---@field controller table
 ---@field variant table
 ---@field current table
 ---@field states table

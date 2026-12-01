@@ -1,6 +1,7 @@
 // ecs_component/src/lib.rs
 extern crate proc_macro;
 
+mod lua_field;
 mod reflect_support;
 
 use proc_macro::TokenStream;
@@ -96,7 +97,8 @@ impl Parse for EcsComponentArgs {
     }
 }
 
-/// `#[ecs_component]` – generates Component impl, LuaSchema, and registry submission
+/// `#[ecs_component]` – generates Component impl, LuaSchema, and registry submission.
+/// Named fields marked `#[ecs_component(skip_lua)]` are omitted from Lua conversion/schema and default on Lua updates.
 #[proc_macro_attribute]
 pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     let args = if args.is_empty() {
@@ -136,6 +138,10 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     };
 
     let fields = &struct_data.fields;
+    let lua_field_options = match lua_field::LuaFieldOptions::parse(fields) {
+        Ok(options) => options,
+        Err(error) => return error.to_compile_error().into(),
+    };
     let deps = &args.deps;
     let lua_api = args.lua_api;
     let guarded = args.guarded;
@@ -144,7 +150,7 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     let struct_def = match fields {
         Fields::Named(named) => {
             let fields = named.named.iter().map(|field| {
-                let field_attrs = &field.attrs;
+                let field_attrs = lua_field::retained_field_attributes(field);
                 let field_vis = &field.vis;
                 let field_ident = &field.ident;
                 let field_ty = &field.ty;
@@ -189,7 +195,7 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     };
 
     // Generate LuaSchema implementation
-    let lua_schema = generate_lua_schema(fields);
+    let lua_schema = generate_lua_schema(fields, &lua_field_options);
 
     // Generate factory with dependencies
     let factory_deps: Vec<_> = deps
@@ -278,8 +284,8 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
-    let to_lua_impl = generate_to_lua_impl(fields, name);
-    let from_lua_impl = generate_from_lua_impl(fields, name);
+    let to_lua_impl = generate_to_lua_impl(fields, name, &lua_field_options);
+    let from_lua_impl = generate_from_lua_impl(fields, name, &lua_field_options);
 
     let expanded = quote! {
         #struct_def
@@ -433,11 +439,18 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     TokenStream::from(expanded)
 }
 
-fn generate_lua_schema(fields: &Fields) -> proc_macro2::TokenStream {
+fn generate_lua_schema(
+    fields: &Fields,
+    lua_field_options: &lua_field::LuaFieldOptions,
+) -> proc_macro2::TokenStream {
     match fields {
         // Normal struct { a: T, b: U }
         Fields::Named(named) => {
-            let field_schemas = named.named.iter().map(|f| {
+            let field_schemas = named
+                .named
+                .iter()
+                .filter(|field| !lua_field_options.skips(field))
+                .map(|f| {
                 let name = f.ident.as_ref().unwrap().to_string();
                 let ty = &f.ty;
                 let lua_type = rust_type_to_lua(ty);
@@ -551,10 +564,18 @@ fn rust_alias_type_to_lua(ty: &Type) -> String {
     }
 }
 
-fn generate_to_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::TokenStream {
+fn generate_to_lua_impl(
+    fields: &Fields,
+    name: &syn::Ident,
+    lua_field_options: &lua_field::LuaFieldOptions,
+) -> proc_macro2::TokenStream {
     match fields {
         Fields::Named(named) => {
-            let setters = named.named.iter().map(|field| {
+            let setters = named
+                .named
+                .iter()
+                .filter(|field| !lua_field_options.skips(field))
+                .map(|field| {
                 let field_ident = field.ident.as_ref().expect("named field");
                 let field_name = field_ident.to_string();
                 let field_ty = &field.ty;
@@ -600,7 +621,11 @@ fn generate_to_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::Toke
     }
 }
 
-fn generate_from_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::TokenStream {
+fn generate_from_lua_impl(
+    fields: &Fields,
+    name: &syn::Ident,
+    lua_field_options: &lua_field::LuaFieldOptions,
+) -> proc_macro2::TokenStream {
     match fields {
         Fields::Named(named) => {
             let initializers = named.named.iter().map(|field| {
@@ -608,7 +633,11 @@ fn generate_from_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::To
                 let field_name = field_ident.to_string();
                 let field_ty = &field.ty;
 
-                if is_vec2_type(field_ty) {
+                if lua_field_options.skips(field) {
+                    quote! {
+                        #field_ident: Default::default()
+                    }
+                } else if is_vec2_type(field_ty) {
                     quote! {
                         #field_ident: {
                             let value = table.get::<mlua::Table>(#field_name)?;
