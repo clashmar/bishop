@@ -10,7 +10,8 @@ pub(super) use crate::commands::room::{
     SetBackLayerZoneScopeCmd,
     SetRoomAmbientCmd,
     RoomAmbientSettings,
-    SetTilePlacementCmd,
+    SetTilePlacementsCmd,
+    TilePlacementChange,
     UpdateInteriorZonesCmd,
 };
 pub(super) use crate::editor_global::{
@@ -24,7 +25,7 @@ pub(super) use crate::editor_global::{
 pub(super) use crate::test_utils::setup_editor;
 pub(super) use bishop::prelude::Vec2;
 pub(super) use crate::tilemap::resize_handle::HandleSide;
-pub(super) use engine_core::ecs::{CurrentRoom, Entity, Name, Solid, SpriteId, Transform};
+pub(super) use engine_core::ecs::{CurrentRoom, Entity, Name, Solid, SpriteId, TilePlacement, Transform};
 pub(super) use engine_core::tiles::{TileDef, tile_definition_component_snapshot};
 pub(super) use engine_core::worlds::{
     BackRoomLayer, InteriorZone, InteriorZoneId, Room, RoomId, RoomLayer,
@@ -36,8 +37,22 @@ mod back_layer_cmd_tests;
 mod paste_cmd_tests;
 mod resize_tilemap_cmd_tests;
 mod tile_placement_cmd_tests;
+mod tile_stroke_cmd_tests;
 mod world_editor_room_cmd_tests;
 mod world_editor_room_move_cmd_tests;
+
+/// Creates a single-cell placement change for command tests.
+pub(super) fn change(
+    cell: (usize, usize),
+    before: Option<TilePlacement>,
+    after: Option<TilePlacement>,
+) -> TilePlacementChange {
+    TilePlacementChange {
+        cell,
+        before,
+        after,
+    }
+}
 
 pub(super) fn enter_room_mode() {
     with_editor(|editor| {

@@ -14,7 +14,7 @@ use crate::tilemap::resize_handle::*;
 use bishop::prelude::*;
 use engine_core::assets::SpriteManager;
 use engine_core::controls::Controls;
-use engine_core::ecs::Ecs;
+use engine_core::ecs::{Ecs, TilePlacement};
 use engine_core::rendering::{visible_layers_for_state, RoomCompositionContext, RoomRenderState};
 use engine_core::tiles::{draw_room_tile_placements, TileDefId, TileMap, TileRegistry};
 use engine_core::worlds::*;
@@ -407,10 +407,14 @@ impl TileMapEditor {
 
         if ctx.is_mouse_button_down(MouseButton::Left) && ctx.is_key_down(KeyCode::LeftAlt) {
             if existing.is_some() {
-                push_command(Box::new(SetTilePlacementCmd::clear(
+                push_command(Box::new(SetTilePlacementsCmd::new(
                     room_ctx.room_id,
                     self.active_layer,
-                    (x, y),
+                    vec![TilePlacementChange {
+                        cell: (x, y),
+                        before: existing,
+                        after: None,
+                    }],
                 )));
             }
             return;
@@ -426,11 +430,14 @@ impl TileMapEditor {
         if ctx.is_mouse_button_down(MouseButton::Left)
             && existing.is_none_or(|tile| tile.definition != def_id)
         {
-            push_command(Box::new(SetTilePlacementCmd::place(
+            push_command(Box::new(SetTilePlacementsCmd::new(
                 room_ctx.room_id,
                 self.active_layer,
-                (x, y),
-                def_id,
+                vec![TilePlacementChange {
+                    cell: (x, y),
+                    before: existing,
+                    after: Some(TilePlacement::new(def_id, x, y)),
+                }],
             )));
         }
     }
