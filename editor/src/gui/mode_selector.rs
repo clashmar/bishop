@@ -183,7 +183,11 @@ pub fn draw_sub_mode_strip<S: ModeInfo + Copy + PartialEq + 'static>(
     (strip_rect, changed)
 }
 
-fn sub_mode_strip_layout(anchor_x: f32, anchor_y: f32, option_count: usize) -> (Rect, f32, f32) {
+pub(crate) fn sub_mode_strip_layout(
+    anchor_x: f32,
+    anchor_y: f32,
+    option_count: usize,
+) -> (Rect, f32, f32) {
     const PADDING: f32 = 6.0;
     let icon_size = (MENU_PANEL_HEIGHT - 2.0 * PADDING) * 0.75;
     let total_width = option_count as f32 * (icon_size + PADDING) - PADDING;

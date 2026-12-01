@@ -1,4 +1,7 @@
 use super::brush_preview::{draw_brush_preview, resolve_brush_source};
+mod interactions;
+pub use interactions::TilemapTool;
+use interactions::TilemapToolState;
 use crate::commands::room::*;
 use crate::editor_assets::assets::*;
 use crate::editor_global::{push_command, push_toast};
@@ -74,6 +77,7 @@ pub struct TileMapEditor {
     active_handle_index: Option<usize>,
     preview_valid: bool,
     selected_tile_def: Option<TileDefId>,
+    tool_state: TilemapToolState,
     external_ui_blocked: bool,
     ui_was_clicked: bool,
     initialized: bool,
@@ -91,6 +95,7 @@ impl TileMapEditor {
             active_handle_index: None,
             preview_valid: true,
             selected_tile_def: None,
+            tool_state: TilemapToolState::default(),
             external_ui_blocked: false,
             ui_was_clicked: false,
             initialized: false,
@@ -101,6 +106,19 @@ impl TileMapEditor {
 
     pub fn set_selected_tile(&mut self, selected_tile_def: Option<TileDefId>) {
         self.selected_tile_def = selected_tile_def;
+    }
+
+    pub fn active_tool(&self) -> TilemapTool {
+        self.tool_state.active_tool()
+    }
+
+    pub fn select_tool(&mut self, tool: TilemapTool) {
+        self.tool_state.select(tool, self.mode);
+    }
+
+    pub fn set_mode(&mut self, mode: TilemapEditorMode) {
+        self.mode = mode;
+        self.tool_state.set_mode(mode);
     }
 
     pub fn sync_adjacent_exits(&mut self, adjacent_exits: &[RoomFacingExit]) {
@@ -252,6 +270,7 @@ impl TileMapEditor {
     pub fn reset(&mut self) {
         self.mode = TilemapEditorMode::Tiles;
         self.active_layer = RoomLayer::Front;
+        self.tool_state = TilemapToolState::default();
         self.initialized = false;
         self.selected_tile_def = None;
         self.external_ui_blocked = false;
@@ -641,100 +660,4 @@ fn resize_result_message(result: ResizeResult) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn upsert_exit_replaces_same_layer_exit_without_touching_other_layer() {
-        let position = vec2(4.0, 1.0);
-        let mut exits = vec![
-            Exit {
-                position,
-                direction: ExitDirection::Right,
-                layer: RoomLayer::Front,
-                target_room_id: Some(RoomId(9)),
-            },
-            Exit {
-                position,
-                direction: ExitDirection::Right,
-                layer: RoomLayer::Back,
-                target_room_id: Some(RoomId(7)),
-            },
-        ];
-
-        upsert_exit(
-            &mut exits,
-            Exit {
-                position,
-                direction: ExitDirection::Right,
-                layer: RoomLayer::Front,
-                target_room_id: None,
-            },
-        );
-
-        assert_eq!(
-            exits,
-            vec![
-                Exit {
-                    position,
-                    direction: ExitDirection::Right,
-                    layer: RoomLayer::Back,
-                    target_room_id: Some(RoomId(7)),
-                },
-                Exit {
-                    position,
-                    direction: ExitDirection::Right,
-                    layer: RoomLayer::Front,
-                    target_room_id: None,
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn sync_adjacent_exits_preserves_layer_metadata() {
-        let adjacent = [RoomFacingExit {
-            world_grid_position: vec2(4.0, 1.0),
-            direction: ExitDirection::Right,
-            layer: RoomLayer::Back,
-        }];
-        let mut editor = TileMapEditor::new();
-
-        editor.sync_adjacent_exits(&adjacent);
-
-        assert_eq!(editor.adjacent_exits, adjacent.to_vec());
-    }
-
-    #[test]
-    fn active_layer_filters_adjacent_exit_visibility() {
-        let mut editor = TileMapEditor::new();
-        editor.sync_adjacent_exits(&[
-            RoomFacingExit {
-                world_grid_position: vec2(4.0, 1.0),
-                direction: ExitDirection::Right,
-                layer: RoomLayer::Front,
-            },
-            RoomFacingExit {
-                world_grid_position: vec2(5.0, 1.0),
-                direction: ExitDirection::Right,
-                layer: RoomLayer::Back,
-            },
-        ]);
-
-        editor.active_layer = RoomLayer::Back;
-
-        assert_eq!(
-            editor
-                .adjacent_exits
-                .iter()
-                .filter(|exit| exit.layer == editor.active_layer)
-                .copied()
-                .collect::<Vec<_>>(),
-            vec![RoomFacingExit {
-                world_grid_position: vec2(5.0, 1.0),
-                direction: ExitDirection::Right,
-                layer: RoomLayer::Back,
-            }]
-        );
-    }
-}
+mod tests;

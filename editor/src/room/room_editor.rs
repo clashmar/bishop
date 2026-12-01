@@ -272,7 +272,7 @@ impl RoomEditor {
         match self.mode {
             RoomEditorMode::Tilemap => {
                 self.inspector.select_tilemap();
-                self.tilemap_editor.mode = self.tilemap_sub_mode;
+                self.tilemap_editor.set_mode(self.tilemap_sub_mode);
                 self.tilemap_editor.sub_mode_rect = self.sub_mode_rect;
                 self.tilemap_editor
                     .set_selected_tile(self.inspector.selected_tile_brush());
@@ -448,7 +448,7 @@ impl RoomEditor {
             self.reset_scene_sub_mode();
         }
         self.tilemap_sub_mode = mode;
-        self.tilemap_editor.mode = mode;
+        self.tilemap_editor.set_mode(mode);
     }
 
     pub(crate) fn set_scene_sub_mode(&mut self, mode: RoomSceneSubMode) {
