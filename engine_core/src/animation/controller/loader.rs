@@ -315,7 +315,16 @@ fn validate_definition(
         ));
     }
 
+    let mut transition_ids = HashSet::with_capacity(definition.transitions.len());
     for transition in &definition.transitions {
+        if !transition_ids.insert(transition.id) {
+            return Err(diagnostic(
+                id,
+                Some(resource_path.to_path_buf()),
+                format!("duplicate transition id {}", transition.id.0),
+            ));
+        }
+
         if transition.conditions.is_empty() {
             return Err(diagnostic(
                 id,

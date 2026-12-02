@@ -10,21 +10,25 @@ use std::path::{Path, PathBuf};
 fn controller_fixture() -> AnimationController {
     AnimationController {
         entry_state: AnimationStateId(1),
+        any_state_position: ControllerNodePosition { x: -240.0, y: 0.0 },
         states: vec![
             AnimationState {
                 id: AnimationStateId(1),
                 name: "Idle".to_owned(),
                 clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
+                position: ControllerNodePosition { x: 0.0, y: 0.0 },
             },
             AnimationState {
                 id: AnimationStateId(2),
                 name: "Stand".to_owned(),
                 clip: ClipId::Custom("Stand".to_owned()),
+                position: ControllerNodePosition { x: 80.0, y: 0.0 },
                 playback: ControllerPlayback::Once,
             },
         ],
         transitions: vec![AnimationTransition {
+            id: AnimationTransitionId(1),
             source: TransitionSource::State(AnimationStateId(2)),
             target: AnimationStateId(1),
             conditions: vec![TransitionCondition::ClipFinished],

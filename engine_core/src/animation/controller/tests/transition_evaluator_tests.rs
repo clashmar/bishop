@@ -11,6 +11,7 @@ fn evaluator_requires_every_condition_on_an_edge_and_uses_first_eligible_edge(
     let mut definition = base_definition();
     definition.transitions = vec![
         state_transition(
+            AnimationTransitionId(1),
             AnimationStateId(1),
             AnimationStateId(2),
             vec![
@@ -20,6 +21,7 @@ fn evaluator_requires_every_condition_on_an_edge_and_uses_first_eligible_edge(
             false,
         ),
         state_transition(
+            AnimationTransitionId(2),
             AnimationStateId(1),
             AnimationStateId(3),
             vec![component_condition(
@@ -30,6 +32,7 @@ fn evaluator_requires_every_condition_on_an_edge_and_uses_first_eligible_edge(
             false,
         ),
         state_transition(
+            AnimationTransitionId(3),
             AnimationStateId(1),
             AnimationStateId(2),
             vec![component_condition(
@@ -61,6 +64,7 @@ fn evaluator_checks_any_state_edges_before_state_local_edges(
     let mut definition = base_definition();
     definition.transitions = vec![
         AnimationTransition {
+            id: AnimationTransitionId(1),
             source: TransitionSource::State(AnimationStateId(1)),
             target: AnimationStateId(2),
             conditions: vec![component_condition(
@@ -71,6 +75,7 @@ fn evaluator_checks_any_state_edges_before_state_local_edges(
             reenter: false,
         },
         AnimationTransition {
+            id: AnimationTransitionId(2),
             source: TransitionSource::Any,
             target: AnimationStateId(3),
             conditions: vec![component_condition(
@@ -139,6 +144,7 @@ fn clip_finished_transition_uses_controller_state_progress(
     let mut definition = base_definition();
     definition.states[0].playback = ControllerPlayback::Once;
     definition.transitions.push(state_transition(
+        AnimationTransitionId(1),
         AnimationStateId(1),
         AnimationStateId(2),
         vec![TransitionCondition::ClipFinished],
@@ -194,6 +200,7 @@ fn clip_finished_does_not_read_manual_override_completion(
     let mut definition = base_definition();
     definition.states[0].playback = ControllerPlayback::Once;
     definition.transitions.push(state_transition(
+        AnimationTransitionId(1),
         AnimationStateId(1),
         AnimationStateId(2),
         vec![TransitionCondition::ClipFinished],
@@ -243,6 +250,7 @@ fn eligible_transition_supersedes_manual_override() -> Result<(), Box<dyn std::e
     let (ecs, entity) = fixture_entity();
     let mut definition = base_definition();
     definition.transitions.push(state_transition(
+        AnimationTransitionId(1),
         AnimationStateId(1),
         AnimationStateId(2),
         vec![component_condition(
@@ -270,6 +278,7 @@ fn self_transition_restarts_only_when_reentry_is_enabled(
     let (ecs, entity) = fixture_entity();
     let mut definition = base_definition();
     definition.transitions.push(state_transition(
+        AnimationTransitionId(1),
         AnimationStateId(1),
         AnimationStateId(1),
         vec![component_condition(

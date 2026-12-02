@@ -20,11 +20,32 @@ pub struct AnimationStateId(
     pub u32,
 );
 
+/// Identifies a transition independently of its source, target, and conditions.
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize,
+    serde::Serialize,
+)]
+pub struct AnimationTransitionId(
+    /// Stable numeric transition identifier.
+    pub u32,
+);
+
+/// Stores the graph-canvas location of a controller node.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ControllerNodePosition {
+    /// Horizontal graph-canvas coordinate.
+    pub x: f32,
+    /// Vertical graph-canvas coordinate.
+    pub y: f32,
+}
+
 /// Defines states and ordered transitions for an animation controller.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct AnimationController {
     /// State entered when the controller starts.
     pub entry_state: AnimationStateId,
+    /// Graph-canvas location of the Any State node.
+    pub any_state_position: ControllerNodePosition,
     /// States available to this controller.
     pub states: Vec<AnimationState>,
     /// Ordered transitions evaluated by the controller.
@@ -32,7 +53,7 @@ pub struct AnimationController {
 }
 
 /// Defines one named controller state and its clip playback policy.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct AnimationState {
     /// Stable identifier used by transitions.
     pub id: AnimationStateId,
@@ -42,11 +63,15 @@ pub struct AnimationState {
     pub clip: ClipId,
     /// Playback policy used while this state is active.
     pub playback: ControllerPlayback,
+    /// Graph-canvas location of this state node.
+    pub position: ControllerNodePosition,
 }
 
 /// Defines a condition-gated edge from any state or one specific state.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct AnimationTransition {
+    /// Stable identity used by graph editing and selection.
+    pub id: AnimationTransitionId,
     /// States from which this transition may be considered.
     pub source: TransitionSource,
     /// State entered when all conditions pass.
@@ -67,7 +92,7 @@ pub enum TransitionSource {
 }
 
 /// Describes a condition that must be satisfied before a transition.
-#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum TransitionCondition {
     /// Compares one reflected component field to an authored value.
     ComponentField {

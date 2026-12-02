@@ -1,3 +1,4 @@
+mod animation_controller_asset_tests;
 mod batch_delete_cmd_tests;
 mod import_asset_tests;
 mod register_asset_tests;

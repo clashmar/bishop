@@ -6,26 +6,31 @@ use std::path::PathBuf;
 
 mod animation_component_tests;
 mod evaluator_tests;
+mod graph_model_tests;
 mod loader_tests;
 
 fn controller_fixture() -> AnimationController {
     AnimationController {
         entry_state: AnimationStateId(1),
+        any_state_position: ControllerNodePosition { x: -240.0, y: 0.0 },
         states: vec![
             AnimationState {
                 id: AnimationStateId(1),
                 name: "Idle".to_owned(),
                 clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
+                position: ControllerNodePosition { x: 12.0, y: 24.0 },
             },
             AnimationState {
                 id: AnimationStateId(2),
                 name: "Stand".to_owned(),
                 clip: ClipId::Custom("Stand".to_owned()),
                 playback: ControllerPlayback::Once,
+                position: ControllerNodePosition { x: 48.0, y: 72.0 },
             },
         ],
         transitions: vec![AnimationTransition {
+            id: AnimationTransitionId(11),
             source: TransitionSource::State(AnimationStateId(2)),
             target: AnimationStateId(1),
             conditions: vec![TransitionCondition::ClipFinished],

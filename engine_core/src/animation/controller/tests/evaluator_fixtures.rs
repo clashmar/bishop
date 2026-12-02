@@ -52,24 +52,28 @@ pub(super) fn fixture_entity() -> (Ecs, Entity) {
 pub(super) fn base_definition() -> AnimationController {
     AnimationController {
         entry_state: AnimationStateId(1),
+        any_state_position: ControllerNodePosition { x: -240.0, y: 0.0 },
         states: vec![
             AnimationState {
                 id: AnimationStateId(1),
                 name: "Idle".to_owned(),
                 clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
+                position: ControllerNodePosition { x: 0.0, y: 0.0 },
             },
             AnimationState {
                 id: AnimationStateId(2),
                 name: "Run".to_owned(),
                 clip: ClipId::Run,
                 playback: ControllerPlayback::Loop,
+                position: ControllerNodePosition { x: 80.0, y: 0.0 },
             },
             AnimationState {
                 id: AnimationStateId(3),
                 name: "Attack".to_owned(),
                 clip: ClipId::Attack,
                 playback: ControllerPlayback::Once,
+                position: ControllerNodePosition { x: 160.0, y: 0.0 },
             },
         ],
         transitions: Vec::new(),
@@ -90,12 +94,14 @@ pub(super) fn component_condition(
 }
 
 pub(super) fn state_transition(
+    id: AnimationTransitionId,
     source: AnimationStateId,
     target: AnimationStateId,
     conditions: Vec<TransitionCondition>,
     reenter: bool,
 ) -> AnimationTransition {
     AnimationTransition {
+        id,
         source: TransitionSource::State(source),
         target,
         conditions,

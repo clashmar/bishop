@@ -157,7 +157,7 @@ impl UpdateComponentCmd {
         }
     }
 
-    fn apply(
+    pub(crate) fn apply(
         entity: Entity,
         mode: EditorMode,
         type_name: &'static str,

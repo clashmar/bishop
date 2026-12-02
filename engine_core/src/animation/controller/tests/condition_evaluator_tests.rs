@@ -29,6 +29,7 @@ fn evaluator_compares_bool_integer_float_string_and_enum_conditions(
         let id = AnimationControllerId(820 + index);
         let mut definition = base_definition();
         definition.transitions.push(state_transition(
+            AnimationTransitionId(index as u32 + 1),
             AnimationStateId(1),
             AnimationStateId(2),
             vec![component_condition(field, operator, value)],
@@ -55,6 +56,7 @@ fn condition_reader_observes_latest_ecs_value() -> Result<(), Box<dyn std::error
     let (mut ecs, entity) = fixture_entity();
     let mut definition = base_definition();
     definition.transitions.push(state_transition(
+        AnimationTransitionId(1),
         AnimationStateId(1),
         AnimationStateId(2),
         vec![component_condition(
@@ -85,6 +87,7 @@ fn absent_condition_component_evaluates_false() -> Result<(), Box<dyn std::error
     let entity = Entity(811);
     let mut definition = base_definition();
     definition.transitions.push(state_transition(
+        AnimationTransitionId(1),
         AnimationStateId(1),
         AnimationStateId(2),
         vec![component_condition(
@@ -131,6 +134,7 @@ fn controller_rejects_invalid_condition_references_and_values(
         let id = AnimationControllerId(840 + index);
         let mut definition = base_definition();
         definition.transitions.push(state_transition(
+            AnimationTransitionId(index as u32 + 1),
             AnimationStateId(1),
             AnimationStateId(2),
             vec![condition],
@@ -158,6 +162,7 @@ fn controller_rejects_components_without_condition_reflection(
     let id = AnimationControllerId(852);
     let mut definition = base_definition();
     definition.transitions.push(state_transition(
+        AnimationTransitionId(1),
         AnimationStateId(1),
         AnimationStateId(2),
         vec![TransitionCondition::ComponentField {
