@@ -2,6 +2,7 @@ use super::*;
 use crate::animation::controller::{
     AnimationControllerId, AnimationControllerRuntime, AnimationStateId, ControllerPlayback,
 };
+use crate::worlds::room::RoomId;
 use bishop::prelude::*;
 use crate::ecs::*;
 use crate::assets::*;
@@ -239,4 +240,41 @@ fn generated_animations_lua_uses_canonical_clip_names() {
     }
 
     assert_eq!(lua.matches("    MyClip = \"My Clip\",").count(), 1);
+}
+
+#[test]
+fn animation_entities_for_room_include_player_only_when_a_proxy_is_present() {
+    let mut ecs = Ecs::default();
+    let room_id = RoomId(7);
+    let other_room_id = RoomId(8);
+    let room_entity = ecs
+        .create_entity()
+        .with_current_room(room_id)
+        .finish();
+    let room_proxy = ecs
+        .create_entity()
+        .with(PlayerProxy)
+        .with_current_room(room_id)
+        .finish();
+    let player = ecs
+        .create_entity()
+        .with(Player)
+        .with_current_room(other_room_id)
+        .finish();
+    let other_room_proxy = ecs
+        .create_entity()
+        .with(PlayerProxy)
+        .with_current_room(other_room_id)
+        .finish();
+    let other_room_entity = ecs
+        .create_entity()
+        .with_current_room(other_room_id)
+        .finish();
+
+    assert_eq!(
+        animation_entities_for_room(&ecs, room_id),
+        HashSet::from([room_entity, room_proxy, player])
+    );
+    assert!(!animation_entities_for_room(&ecs, room_id).contains(&other_room_proxy));
+    assert!(!animation_entities_for_room(&ecs, room_id).contains(&other_room_entity));
 }

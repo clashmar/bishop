@@ -1,35 +1,106 @@
-use crate::animation::controller::ControllerPlayback;
+use crate::animation::controller::{
+    AnimationControllerManager, ControllerPlayback, evaluate_controller,
+};
 use crate::animation::{ClipId, resolve_sprite_id};
 use crate::assets::AssetRegistry;
 use crate::assets::sprite_manager::SpriteManager;
-use crate::ecs::{Animation, CurrentFrame, SpriteId};
+use crate::ecs::{Animation, CurrentFrame, PlayerProxy, SpriteId};
 use crate::ecs::ecs::Ecs;
 use crate::ecs::entity::Entity;
-use crate::ecs::PlayerProxy;
+use crate::game::{Game, GameCtxMut};
 use crate::rendering::helpers::pivot_adjusted_position;
 use crate::rendering::renderable::{EntityDrawParams, Renderable};
 use crate::worlds::room::RoomId;
 use bishop::prelude::*;
 use std::collections::HashSet;
 
-pub fn update_animation_sytem(
-    loader: &impl TextureLoader,
-    ecs: &mut Ecs,
-    asset_registry: &mut AssetRegistry,
-    sprite_manager: &mut SpriteManager,
-    dt: f32,
-    room_id: RoomId,
-) {
-    // Gather the ids of all entities that are in the current room
-    let mut entities = ecs.entities_in_room(room_id).clone();
+/// Owns animation frame advancement and state-machine evaluation across update phases.
+#[derive(Debug, Default)]
+pub struct AnimationSystem {
+    controller_manager: AnimationControllerManager,
+}
 
-    // Process the player entity if there's a player proxy
-    let has_spawn_point = entities.iter().any(|e| ecs.has::<PlayerProxy>(*e));
+impl AnimationSystem {
+    /// Advances active-room clips before scripts observe the current frame.
+    pub fn advance_before_scripts(
+        &mut self,
+        loader: &impl TextureLoader,
+        game_ctx: &mut GameCtxMut<'_>,
+        dt: f32,
+    ) {
+        let Some(room_id) = game_ctx
+            .world
+            .as_deref()
+            .and_then(|world| world.current_room().map(|room| room.id))
+        else {
+            return;
+        };
+        let entities = animation_entities_for_room(game_ctx.ecs, room_id);
+        update_entity_animations(
+            loader,
+            game_ctx.ecs,
+            game_ctx.asset_registry,
+            game_ctx.sprite_manager,
+            dt,
+            &entities,
+        );
+    }
+
+    /// Evaluates state-machine transitions after scripts have updated the game.
+    pub fn evaluate_after_scripts(&mut self, game: &mut Game) {
+        let source = game.runtime_source.clone();
+        let game_ctx = game.ctx_mut();
+        let Some(room_id) = game_ctx
+            .world
+            .as_deref()
+            .and_then(|world| world.current_room().map(|room| room.id))
+        else {
+            return;
+        };
+        let entities = animation_entities_for_room(game_ctx.ecs, room_id);
+        for entity in entities {
+            let Some(controller_id) = game_ctx
+                .ecs
+                .get::<Animation>(entity)
+                .and_then(|animation| animation.controller)
+            else {
+                continue;
+            };
+
+            match self.controller_manager.get_or_load(
+                controller_id,
+                game_ctx.asset_registry,
+                source.as_ref(),
+            ) {
+                Ok(controller) => {
+                    if let Some(mut animation) =
+                        game_ctx.ecs.get_store_mut::<Animation>().take(entity)
+                    {
+                        evaluate_controller(&mut animation, controller, game_ctx.ecs, entity);
+                        game_ctx
+                            .ecs
+                            .get_store_mut::<Animation>()
+                            .insert(entity, animation);
+                    }
+                }
+                Err(diagnostic) => {
+                    if let Some(animation) = game_ctx.ecs.get_mut::<Animation>(entity) {
+                        animation.controller_diagnostic = Some(diagnostic.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Returns room entities and the real player when the room contains a player proxy.
+pub fn animation_entities_for_room(ecs: &Ecs, room_id: RoomId) -> HashSet<Entity> {
+    let mut entities = ecs.entities_in_room(room_id).clone();
+    let has_spawn_point = entities.iter().any(|entity| ecs.has::<PlayerProxy>(*entity));
     if has_spawn_point && let Some(player) = ecs.get_player_entity() {
         entities.insert(player);
     }
-
-    update_entity_animations(loader, ecs, asset_registry, sprite_manager, dt, &entities);
+    entities
 }
 
 /// Updates animation state for the supplied entities.
