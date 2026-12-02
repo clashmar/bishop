@@ -9,6 +9,7 @@ pub(super) enum PassKind {
     Ambient,
     Point,
     Spot,
+    Directional,
     Area,
     Composite,
 }
@@ -19,6 +20,7 @@ impl PassKind {
             Self::Ambient => "ambient",
             Self::Point => "point-light",
             Self::Spot => "spot-light",
+            Self::Directional => "directional-light",
             Self::Area => "area-light",
             Self::Composite => "composite",
         }
@@ -131,6 +133,10 @@ impl PassProgram {
                 range.as_ref(), attenuation.as_ref(), inner_angle.as_ref(), outer_angle.as_ref(),
                 illumination.as_ref(), has_visibility_mask.as_ref(), shadow_softness.as_ref(),
             ],
+            PassKind::Directional => vec![
+                resolution.as_ref(), intensity.as_ref(), illumination.as_ref(),
+                has_visibility_mask.as_ref(), shadow_softness.as_ref(),
+            ],
             PassKind::Area => vec![
                 resolution.as_ref(), intensity.as_ref(), pixel_size.as_ref(),
                 pixelated.as_ref(), pixel_grid_origin.as_ref(), center.as_ref(), size.as_ref(),
@@ -173,7 +179,7 @@ impl PassProgram {
 }
 
 fn add_shared_visibility_shader(fragment_source: &str, kind: PassKind) -> Result<String, String> {
-    if !matches!(kind, PassKind::Point | PassKind::Spot | PassKind::Area) {
+    if !matches!(kind, PassKind::Point | PassKind::Spot | PassKind::Directional | PassKind::Area) {
         return Ok(fragment_source.to_owned());
     }
     let Some((version, body)) = fragment_source.split_once("precision highp float;\n") else {

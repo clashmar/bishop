@@ -94,6 +94,7 @@ impl WorldEditor {
             darkness: lighting::DEFAULT_ROOM_DARKNESS,
             ambient_color: lighting::DEFAULT_ROOM_AMBIENT_COLOR,
             exposure: lighting::DEFAULT_ROOM_EXPOSURE,
+            directional_light: RoomDirectionalLight::default(),
             singleton: Room::create_room_singleton_entity(&mut game.ecs, id),
         };
 

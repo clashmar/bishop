@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use bishop::prelude::{BishopContext, Color, Rect, Vec2};
 use crate::assets::SpriteManager;
 use crate::ecs::{
-    AreaLight, Cover, CurrentFrame, CurrentRoom, DirectionalLight, Ecs, Entity, Glow,
+    AreaLight, Cover, CurrentFrame, CurrentRoom, Ecs, Entity, Glow,
     LayerDoor, PointLight, RoomCamera, SpotLight, Sprite, SubPixel, TilePlacement, Transform,
 };
 use crate::ecs::components::transform::Pivot;
@@ -254,7 +254,6 @@ pub(super) fn collect_interpolated_room_layer_maps_with_registry<'a>(
     let cam_store = ecs.get_store::<RoomCamera>();
     let point_light_store = ecs.get_store::<PointLight>();
     let spot_light_store = ecs.get_store::<SpotLight>();
-    let directional_light_store = ecs.get_store::<DirectionalLight>();
     let area_light_store = ecs.get_store::<AreaLight>();
     let glow_store = ecs.get_store::<Glow>();
     let sub_pixel_store = ecs.get_store::<SubPixel>();
@@ -357,9 +356,6 @@ pub(super) fn collect_interpolated_room_layer_maps_with_registry<'a>(
             }
             if let Some(light) = spot_light_store.get(entity) {
                 entry.lighting.collect_spot_light(entity, light, draw_pos);
-            }
-            if let Some(light) = directional_light_store.get(entity) {
-                entry.lighting.collect_directional_light(entity, light, draw_pos);
             }
             if let Some(light) = area_light_store.get(entity) {
                 entry.lighting.collect_area_light(entity, light, draw_pos);

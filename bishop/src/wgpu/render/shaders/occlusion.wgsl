@@ -89,6 +89,47 @@ fn visible_to_source(sample_position: vec2<f32>, source_position: vec2<f32>, max
     return 1.0;
 }
 
+fn visible_to_directional(sample_position: vec2<f32>, direction: vec2<f32>) -> f32 {
+    if occluder_alpha(sample_position) >= 0.5 {
+        return 1.0;
+    }
+    let ray = -normalize(direction);
+    let to_edge_x = select(
+        (params.resolution.x - sample_position.x) / max(ray.x, 0.0001),
+        -sample_position.x / min(ray.x, -0.0001),
+        ray.x < 0.0,
+    );
+    let to_edge_y = select(
+        (params.resolution.y - sample_position.y) / max(ray.y, 0.0001),
+        -sample_position.y / min(ray.y, -0.0001),
+        ray.y < 0.0,
+    );
+    var distance_to_edge = params.resolution.x + params.resolution.y;
+    if abs(ray.x) > 0.0001 {
+        distance_to_edge = min(distance_to_edge, max(to_edge_x, 0.0));
+    }
+    if abs(ray.y) > 0.0001 {
+        distance_to_edge = min(distance_to_edge, max(to_edge_y, 0.0));
+    }
+    let edge_position = sample_position + ray * distance_to_edge;
+    if !segment_intersects_occluder_bounds(sample_position, edge_position) {
+        return 1.0;
+    }
+    let step_count = ceil(distance_to_edge);
+    var step_index = 1.0;
+    loop {
+        if step_index >= step_count {
+            break;
+        }
+        let ray_position = sample_position + ray * step_index;
+        if occluder_alpha(ray_position) >= 0.5 {
+            return 0.0;
+        }
+        step_index += 1.0;
+    }
+    return 1.0;
+}
+
 fn area_sample_position(index: u32) -> vec2<f32> {
     let sample_offsets = array<vec2<f32>, 4>(
         vec2<f32>(-0.25, -0.25),
@@ -120,6 +161,9 @@ fn distance_to_area_rectangle(position: vec2<f32>) -> f32 {
 
 fn outside_light_bounds(sample_position: vec2<f32>) -> bool {
     let kind = i32(params.shape.w);
+    if kind == 2 {
+        return false;
+    }
     let pixel_grid_padding = params.pixel_grid_padding.x;
     var distance_to_source = distance(sample_position, params.source.xy);
     if kind == 3 {
@@ -156,6 +200,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let coverage = select(0.0, 1.0, occluder_alpha(sample_position) >= 0.5);
     let kind = i32(params.shape.w);
+    if kind == 2 {
+        let visibility = visible_to_directional(sample_position, params.direction_angles.xy);
+        return vec4<f32>(coverage, visibility, visibility, visibility);
+    }
     if kind == 3 {
         let visibility_0 = visible_to_source(sample_position, area_sample_position(0u), params.source.z);
         let visibility_1 = visible_to_source(sample_position, area_sample_position(1u), params.source.z);

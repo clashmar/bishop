@@ -121,12 +121,7 @@ fn room_lighting_plan_routes_directional_lights_to_background_and_authored_layer
     let directional_entity = new_entity(&mut ecs);
     let directional_light = RoutedLight {
         kind: RoutedLightKind::Directional {
-            origin: bishop::prelude::Vec2::ZERO,
             direction: bishop::prelude::Vec2::X,
-            range: 64.0,
-            attenuation: 1.0,
-            inner_angle_radians: 20.0_f32.to_radians(),
-            outer_angle_radians: 40.0_f32.to_radians(),
         },
         ..routed_light(
             directional_entity,

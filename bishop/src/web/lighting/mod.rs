@@ -8,6 +8,7 @@ use super::target::WebRenderTarget;
 use crate::material::{AmbientPassParams, LightPassGeometry, LightPassParams};
 
 mod area;
+mod directional;
 mod occlusion;
 mod point;
 mod program;
@@ -81,6 +82,7 @@ pub(crate) struct WebLightingRenderer {
     ambient: PassProgram,
     point: PassProgram,
     spot: PassProgram,
+    directional: PassProgram,
     area: PassProgram,
     composite: PassProgram,
     occlusion: OcclusionMaskRenderer,
@@ -104,6 +106,11 @@ impl WebLightingRenderer {
             Rc::clone(&owner),
             spot::FRAGMENT_SHADER,
             PassKind::Spot,
+        )?;
+        let directional = PassProgram::new(
+            Rc::clone(&owner),
+            directional::FRAGMENT_SHADER,
+            PassKind::Directional,
         )?;
         let area = PassProgram::new(
             Rc::clone(&owner),
@@ -133,7 +140,7 @@ impl WebLightingRenderer {
             owner.gl.bind_vertex_array(None);
             owner.gl.bind_buffer(glow::ARRAY_BUFFER, None);
         }
-        Ok(Self { owner, vao, buffer, ambient, point, spot, area, composite, occlusion })
+        Ok(Self { owner, vao, buffer, ambient, point, spot, directional, area, composite, occlusion })
     }
 
     fn ambient(
@@ -178,6 +185,7 @@ impl WebLightingRenderer {
         let pass = match params.geometry {
             LightPassGeometry::Point { .. } => &self.point,
             LightPassGeometry::Spot { .. } => &self.spot,
+            LightPassGeometry::Directional { .. } => &self.directional,
             LightPassGeometry::Area { .. } => &self.area,
         };
         self.draw(
@@ -215,6 +223,7 @@ impl WebLightingRenderer {
                     gl.uniform_1_f32(uniforms.outer_angle.as_ref(), outer_angle_radians);
                     set_sampling_uniforms(gl, uniforms, params);
                 }
+                LightPassGeometry::Directional { .. } => {}
                 LightPassGeometry::Area {
                     center,
                     width,

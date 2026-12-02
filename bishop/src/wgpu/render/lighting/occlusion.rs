@@ -81,6 +81,10 @@ impl OcclusionMaskRenderer {
                     outer_angle_radians,
                 ];
             }
+            LightPassGeometry::Directional { direction } => {
+                uniforms.shape[3] = 2.0;
+                uniforms.direction_angles = [direction[0], direction[1], 0.0, 0.0];
+            }
             LightPassGeometry::Area {
                 center,
                 width,

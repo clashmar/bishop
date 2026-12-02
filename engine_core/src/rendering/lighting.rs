@@ -1,5 +1,5 @@
 use crate::ecs::{
-    AreaLight, DirectionalLight, Entity, Glow, LightSettings, LightingLayerScope, PointLight,
+    AreaLight, Entity, Glow, LightSettings, LightingLayerScope, PointLight,
     ShadowSettings, SpotLight, SpriteId,
 };
 use crate::worlds::RoomLayer;
@@ -17,11 +17,6 @@ pub(crate) enum CollectedLightSource<'a> {
         origin: Vec2,
         direction: Vec2,
     },
-    Directional {
-        light: &'a DirectionalLight,
-        origin: Vec2,
-        direction: Vec2,
-    },
     Area {
         light: &'a AreaLight,
         center: Vec2,
@@ -33,8 +28,7 @@ impl CollectedLightSource<'_> {
         match self {
             Self::Point { .. } => 0,
             Self::Spot { .. } => 1,
-            Self::Directional { .. } => 2,
-            Self::Area { .. } => 3,
+            Self::Area { .. } => 2,
         }
     }
 }
@@ -50,7 +44,6 @@ impl<'a> CollectedLight<'a> {
         match self.source {
             CollectedLightSource::Point { light, .. } => &light.settings,
             CollectedLightSource::Spot { light, .. } => &light.settings,
-            CollectedLightSource::Directional { light, .. } => &light.settings,
             CollectedLightSource::Area { light, .. } => &light.settings,
         }
     }
@@ -59,7 +52,6 @@ impl<'a> CollectedLight<'a> {
         match self.source {
             CollectedLightSource::Point { light, .. } => light.shadow,
             CollectedLightSource::Spot { light, .. } => light.shadow,
-            CollectedLightSource::Directional { light, .. } => light.shadow,
             CollectedLightSource::Area { light, .. } => light.shadow,
         }
     }
@@ -200,23 +192,6 @@ impl<'a> RoomLayerLighting<'a> {
             source: CollectedLightSource::Spot {
                 light,
                 origin: interpolated_position + light.offset,
-                direction: light.normalized_direction().unwrap_or(light.direction),
-            },
-        });
-    }
-
-    /// Adds a directional light using its authored world-space direction.
-    pub(crate) fn collect_directional_light(
-        &mut self,
-        entity: Entity,
-        light: &'a DirectionalLight,
-        origin: Vec2,
-    ) {
-        self.lights.push(CollectedLight {
-            entity,
-            source: CollectedLightSource::Directional {
-                light,
-                origin,
                 direction: light.normalized_direction().unwrap_or(light.direction),
             },
         });

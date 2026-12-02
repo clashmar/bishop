@@ -25,6 +25,7 @@ fn lighting_shader_sources_define_shared_vertex_output_once() {
         include_str!("../shaders/room_ambient.wgsl"),
         include_str!("../shaders/point_light.wgsl"),
         include_str!("../shaders/spot_light.wgsl"),
+        include_str!("../shaders/directional_light.wgsl"),
         include_str!("../shaders/area_light.wgsl"),
         include_str!("../shaders/occlusion.wgsl"),
         include_str!("../shaders/emission.wgsl"),
@@ -145,6 +146,60 @@ fn beam_light_sources_shade_opaque_pixels_without_normal_map_inputs() {
     assert!(!wgsl.contains("accumulated.a >"));
     assert!(!webgl.contains("surface_normal"));
     assert!(!webgl.contains("accumulated.a >"));
+}
+
+#[test]
+fn directional_light_is_uniform_and_casts_target_bounded_parallel_shadows_on_both_backends() {
+    let wgsl_direct = backend_source("wgpu/render/shaders/directional_light.wgsl");
+    let webgl_direct = backend_source("web/lighting/directional.rs");
+    let wgsl_occlusion = include_str!("../shaders/occlusion.wgsl");
+    let webgl_occlusion = backend_source("web/lighting/occlusion.rs");
+
+    assert!(wgsl_direct.contains("params.color_intensity.rgb * params.color_intensity.a * visibility"));
+    assert!(!wgsl_direct.contains("radial_falloff"));
+    assert!(!wgsl_direct.contains("geometry_origin_range"));
+    assert!(webgl_direct.contains("u_color * max(u_intensity, 0.0) * visibility"));
+    assert!(!webgl_direct.contains("radial_falloff"));
+    assert!(!webgl_direct.contains("u_origin"));
+    assert!(wgsl_occlusion.contains("fn visible_to_directional"));
+    assert!(wgsl_occlusion.contains("let ray = -normalize(direction)"));
+    assert!(wgsl_occlusion.contains("if kind == 2 {\n        return false;"));
+    assert!(wgsl_occlusion.contains("segment_intersects_occluder_bounds(sample_position, edge_position)"));
+    assert!(webgl_occlusion.contains("float visible_to_directional"));
+    assert!(webgl_occlusion.contains("vec2 ray = -normalize(direction)"));
+    assert!(webgl_occlusion.contains("if (kind == 2) {\n        return false;"));
+    assert!(webgl_occlusion.contains("segment_intersects_occluder_bounds(sample_position, edge_position)"));
+}
+
+#[test]
+fn directional_visibility_keeps_covered_receiver_pixels_lit_on_both_backends() {
+    let wgsl = include_str!("../shaders/occlusion.wgsl");
+    let webgl = backend_source("web/lighting/occlusion.rs");
+    let wgsl_directional = wgsl
+        .split_once("fn visible_to_directional(")
+        .map(|(_, body)| body)
+        .unwrap_or_default();
+    let webgl_directional = webgl
+        .split_once("float visible_to_directional(")
+        .map(|(_, body)| body)
+        .unwrap_or_default();
+
+    assert!(appears_before(
+        wgsl_directional,
+        "if occluder_alpha(sample_position) >= 0.5",
+        "let ray = -normalize(direction)",
+    ));
+    assert!(wgsl_directional.contains(
+        "if occluder_alpha(sample_position) >= 0.5 {\n        return 1.0;\n    }"
+    ));
+    assert!(appears_before(
+        webgl_directional,
+        "if (occluder_alpha(sample_position) >= 0.5)",
+        "vec2 ray = -normalize(direction)",
+    ));
+    assert!(webgl_directional.contains(
+        "if (occluder_alpha(sample_position) >= 0.5) {\n        return 1.0;\n    }"
+    ));
 }
 
 #[test]

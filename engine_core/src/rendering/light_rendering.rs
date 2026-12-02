@@ -13,7 +13,7 @@ use crate::rendering::room_layer_rendering::{
     ContributionLightingPlan, LayerLightingBuffer, LightSourceId, LightFailureAction,
     RoutedLight, RoutedLightKind, RoutedOccluder, light_failure_action,
 };
-use crate::worlds::RoomLayer;
+use crate::worlds::{Room, RoomLayer};
 
 pub(super) fn prepare_routed_lights(
     render_cam: &Camera2D,
@@ -21,6 +21,7 @@ pub(super) fn prepare_routed_lights(
     target_height: f32,
     world_to_target_scale: f32,
     pixel_grid_origin: Vec2,
+    room: &Room,
     visible_layers: &[RoomLayer],
     layer_maps: &CollectedRoomLayerMaps<'_>,
 ) -> Vec<RoutedLight> {
@@ -71,6 +72,18 @@ pub(super) fn prepare_routed_lights(
                 });
             }
         }
+    }
+
+    if let Some(room_light) = route_room_directional_light(
+        room,
+        render_cam,
+        target_width,
+        target_height,
+        world_to_target_scale,
+        pixel_grid_origin,
+        visible_layers,
+    ) {
+        lights.push(room_light);
     }
 
     lights.sort_by_key(|light| (light.entity, light.kind.source_kind()));
@@ -147,31 +160,6 @@ fn route_light_kind(
                 outer_angle_radians: light.outer_angle_degrees.to_radians(),
             })
         }
-        CollectedLightSource::Directional { light, origin, direction } => {
-            let mut validated = *light;
-            validated.settings = settings;
-            if validated.validate().is_err() {
-                return None;
-            }
-            let screen_origin = camera.world_to_screen(origin, target_width, target_height);
-            let screen_direction = world_direction_to_screen(
-                camera,
-                direction,
-                target_width,
-                target_height,
-            )?;
-            let range = world_to_target_scale * light.range;
-            (screen_origin.is_finite() && range.is_finite()).then_some(
-                RoutedLightKind::Directional {
-                    origin: screen_origin,
-                    direction: screen_direction,
-                    range,
-                    attenuation: light.attenuation,
-                    inner_angle_radians: light.inner_angle_degrees.to_radians(),
-                    outer_angle_radians: light.outer_angle_degrees.to_radians(),
-                },
-            )
-        }
         CollectedLightSource::Area { light, center } => {
             let mut validated = *light;
             validated.settings = settings;
@@ -202,6 +190,47 @@ fn route_light_kind(
             })
         }
     }
+}
+
+fn route_room_directional_light(
+    room: &Room,
+    camera: &Camera2D,
+    target_width: f32,
+    target_height: f32,
+    world_to_target_scale: f32,
+    pixel_grid_origin: Vec2,
+    visible_layers: &[RoomLayer],
+) -> Option<RoutedLight> {
+    let light = room.directional_light;
+    if !light.enabled {
+        return None;
+    }
+    let owner_layer = visible_layers.first().copied()?;
+    let mut settings = light.all_visible_settings();
+    settings.normalize();
+    let validated = crate::worlds::RoomDirectionalLight { settings, ..light };
+    if validated.validate().is_err() {
+        return None;
+    }
+    let direction = world_direction_to_screen(
+        camera,
+        light.normalized_direction()?,
+        target_width,
+        target_height,
+    )?;
+    Some(RoutedLight {
+        entity: room.singleton,
+        owner_layer,
+        settings,
+        pixel_size: light_pixel_size_in_target(settings.pixel_size, world_to_target_scale),
+        pixel_grid_origin: [pixel_grid_origin.x, pixel_grid_origin.y],
+        shadow: light.shadow,
+        shadow_softness_pixels: shadow_softness_in_target(
+            light.shadow.softness,
+            world_to_target_scale,
+        ),
+        kind: RoutedLightKind::Directional { direction },
+    })
 }
 
 fn world_direction_to_screen(
@@ -329,7 +358,7 @@ fn light_has_contribution(kind: RoutedLightKind) -> bool {
         RoutedLightKind::Point { radius, .. }
         | RoutedLightKind::Spot { range: radius, .. }
         | RoutedLightKind::Area { range: radius, .. } => radius > 0.0,
-        RoutedLightKind::Directional { range, .. } => range > 0.0,
+        RoutedLightKind::Directional { .. } => true,
     }
 }
 
@@ -359,20 +388,8 @@ fn light_pass_geometry(kind: RoutedLightKind) -> LightPassGeometry {
             inner_angle_radians,
             outer_angle_radians,
         },
-        RoutedLightKind::Directional {
-            origin,
-            direction,
-            range,
-            attenuation,
-            inner_angle_radians,
-            outer_angle_radians,
-        } => LightPassGeometry::Spot {
-            origin: [origin.x, origin.y],
+        RoutedLightKind::Directional { direction } => LightPassGeometry::Directional {
             direction: [direction.x, direction.y],
-            range,
-            attenuation,
-            inner_angle_radians,
-            outer_angle_radians,
         },
         RoutedLightKind::Area {
             center,
@@ -454,9 +471,12 @@ mod tests {
     }
 
     #[test]
-    fn directional_light_routes_as_positioned_spot_geometry() {
-        let geometry = light_pass_geometry(RoutedLightKind::Directional {
-            origin: Vec2::new(12.0, 18.0),
+    fn directional_geometry_contains_only_direction_and_is_distinct_from_spot() {
+        let directional_geometry = light_pass_geometry(RoutedLightKind::Directional {
+            direction: Vec2::new(0.0, 1.0),
+        });
+        let spot_geometry = light_pass_geometry(RoutedLightKind::Spot {
+            origin: Vec2::ZERO,
             direction: Vec2::new(0.0, 1.0),
             range: 96.0,
             attenuation: 1.5,
@@ -464,16 +484,10 @@ mod tests {
             outer_angle_radians: 0.75,
         });
 
-        assert_eq!(
-            geometry,
-            LightPassGeometry::Spot {
-                origin: [12.0, 18.0],
-                direction: [0.0, 1.0],
-                range: 96.0,
-                attenuation: 1.5,
-                inner_angle_radians: 0.25,
-                outer_angle_radians: 0.75,
-            },
-        );
+        assert!(matches!(
+            directional_geometry,
+            LightPassGeometry::Directional { direction: [0.0, 1.0] },
+        ));
+        assert_ne!(directional_geometry, spot_geometry);
     }
 }

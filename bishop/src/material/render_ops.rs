@@ -41,6 +41,11 @@ pub enum LightPassGeometry {
         /// Full outer-cone angle in radians.
         outer_angle_radians: f32,
     },
+    /// Parallel directional light spanning the full render target.
+    Directional {
+        /// Normalized light-travel direction in screen coordinates.
+        direction: [f32; 2],
+    },
     /// Rectangular emitter with an area-shaped footprint and sampled visibility.
     Area {
         /// Emitter center in destination render-target pixel coordinates.

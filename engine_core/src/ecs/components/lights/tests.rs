@@ -1,6 +1,5 @@
 use super::{
-    AreaLight, AreaLightValidationError, DirectionalLight, DirectionalLightValidationError,
-    LightSettings, LightSettingsValidationError, LightStyle, LightingLayerScope, ShadowSettings,
+    AreaLight, AreaLightValidationError, LightSettings, LightSettingsValidationError, LightStyle, LightingLayerScope, ShadowSettings,
     ShadowSettingsValidationError, SpotLight, SpotLightValidationError,
 };
 use crate::ecs::component_registry::{COMPONENTS, public_lua_components};
@@ -54,68 +53,6 @@ fn light_source_spot_light_rejects_invalid_direction_range_and_cone_order() {
     spot = SpotLight::default();
     spot.inner_angle_degrees = 40.1;
     assert_eq!(spot.validate(), Err(SpotLightValidationError::InvalidConeAngles));
-}
-
-#[test]
-fn light_source_directional_light_defaults_normalize_and_reject_invalid_beam_geometry() -> Result<(), ron::Error> {
-    let mut directional = DirectionalLight::default();
-    assert_eq!(directional.direction, vec2(1.0, 0.0));
-    assert_eq!(directional.range, 64.0);
-    assert_eq!(directional.attenuation, 1.0);
-    assert_eq!((directional.inner_angle_degrees, directional.outer_angle_degrees), (20.0, 40.0));
-    assert!(directional.validate().is_ok());
-    let normalized = directional.normalized_direction().unwrap();
-    assert!((normalized.length() - 1.0).abs() < 1.0e-6);
-
-    directional.settings.intensity = 3.0;
-    directional.range = 128.0;
-    directional.outer_angle_degrees = 60.0;
-    directional.shadow = ShadowSettings { softness: 1.5 };
-    let restored: DirectionalLight = ron::from_str(&ron::to_string(&directional)?)?;
-    assert_eq!(restored.settings.intensity, 3.0);
-    assert_eq!(restored.range, 128.0);
-    assert_eq!(restored.outer_angle_degrees, 60.0);
-    assert_eq!(restored.shadow.softness, 1.5);
-    assert!(COMPONENTS
-        .iter()
-        .any(|entry| entry.type_name == comp_type_name::<DirectionalLight>()));
-
-    let fields = directional.fields();
-    for name in [
-        "direction",
-        "range",
-        "attenuation",
-        "inner_angle_degrees",
-        "outer_angle_degrees",
-        "intensity",
-        "softness",
-    ] {
-        assert!(fields.iter().any(|field| field.name == name), "missing {name}");
-    }
-
-    directional.direction = vec2(f32::NAN, 1.0);
-    assert_eq!(
-        directional.validate(),
-        Err(DirectionalLightValidationError::InvalidDirection)
-    );
-    directional.direction = vec2(0.0, 0.0);
-    assert_eq!(
-        directional.validate(),
-        Err(DirectionalLightValidationError::InvalidDirection)
-    );
-    directional.direction = vec2(1.0, 0.0);
-    directional.range = 0.0;
-    assert_eq!(
-        directional.validate(),
-        Err(DirectionalLightValidationError::InvalidRange)
-    );
-    directional.range = 64.0;
-    directional.outer_angle_degrees = 0.0;
-    assert_eq!(
-        directional.validate(),
-        Err(DirectionalLightValidationError::InvalidConeAngles)
-    );
-    Ok(())
 }
 
 #[test]
@@ -184,7 +121,7 @@ fn light_source_nested_settings_survive_ecs_serialization() -> Result<(), ron::E
 #[test]
 fn light_source_authored_light_lua_schemas_expose_shared_settings_types() {
     let public_components = public_lua_components().collect::<Vec<_>>();
-    let expected = ["PointLight", "SpotLight", "DirectionalLight", "AreaLight", "Glow"];
+    let expected = ["PointLight", "SpotLight", "AreaLight", "Glow"];
 
     for type_name in expected {
         assert!(
@@ -193,7 +130,7 @@ fn light_source_authored_light_lua_schemas_expose_shared_settings_types() {
         );
     }
 
-    for type_name in ["PointLight", "SpotLight", "DirectionalLight", "AreaLight"] {
+    for type_name in ["PointLight", "SpotLight", "AreaLight"] {
         let entry = public_components
             .iter()
             .find(|entry| entry.type_name == type_name)

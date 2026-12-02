@@ -1,11 +1,11 @@
 use bishop::prelude::Color;
-use engine_core::worlds::{RoomId, WorldId};
+use engine_core::worlds::{RoomDirectionalLight, RoomId, WorldId};
 
 use crate::app::EditorMode;
 use crate::commands::editor_command_manager::EditorCommand;
 use crate::with_editor;
 
-/// Ambient settings authored for a room.
+/// Ambient and room Directional settings authored for a room.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RoomAmbientSettings {
     /// Room darkness in the inclusive range 0..=1.
@@ -14,6 +14,8 @@ pub struct RoomAmbientSettings {
     pub color: Color,
     /// Room exposure multiplier.
     pub exposure: f32,
+    /// Room-wide directional source settings.
+    pub directional_light: RoomDirectionalLight,
 }
 
 /// Undoable command for updating a room's ambient settings.
@@ -52,6 +54,7 @@ impl SetRoomAmbientCmd {
             room.darkness = settings.darkness;
             room.ambient_color = settings.color;
             room.exposure = settings.exposure;
+            room.directional_light = settings.directional_light;
         });
     }
 }

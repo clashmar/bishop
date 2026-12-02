@@ -115,7 +115,7 @@ impl InspectorContent for RoomProperties {
         &mut self,
         ctx: &mut WgpuContext,
         rect: Rect,
-        _blocked: bool,
+        blocked: bool,
         game_ctx: &mut GameCtxMut,
         _insp_ctx: &InspectorContext,
     ) -> InspectorOutput {
@@ -132,6 +132,7 @@ impl InspectorContent for RoomProperties {
         let mut edited_room = room;
         let mut y = rect.y + 10.0;
         for module in &mut self.modules {
+            module.set_input_blocked(blocked);
             if module.visible(&edited_room, game_ctx) {
                 let h = module.height();
                 let sub_rect = Rect::new(rect.x + 10.0, y, rect.w - 20.0, h);
@@ -202,6 +203,7 @@ fn copy_ambient_preview(room: &mut Room, edited_room: &Room) {
     room.ambient_color = edited_room.ambient_color;
     room.darkness = edited_room.darkness;
     room.exposure = edited_room.exposure;
+    room.directional_light = edited_room.directional_light;
 }
 
 #[cfg(test)]
@@ -238,6 +240,30 @@ mod tests {
         assert_eq!(room.ambient_color, edited_room.ambient_color);
         assert_eq!(room.darkness, 0.65);
         assert_eq!(room.exposure, 2.5);
+    }
+
+    #[test]
+    fn ambient_preview_persists_room_directional_settings() {
+        let mut room = Room::default();
+        let edited_room = Room {
+            directional_light: engine_core::worlds::RoomDirectionalLight {
+                enabled: true,
+                direction: Vec2::Y,
+                settings: engine_core::ecs::LightSettings {
+                    intensity: 3.0,
+                    ..Default::default()
+                },
+                shadow: engine_core::ecs::ShadowSettings { softness: 2.0 },
+            },
+            ..room.clone()
+        };
+
+        copy_ambient_preview(&mut room, &edited_room);
+
+        assert!(room.directional_light.enabled);
+        assert_eq!(room.directional_light.direction, Vec2::Y);
+        assert_eq!(room.directional_light.settings.intensity, 3.0);
+        assert_eq!(room.directional_light.shadow.softness, 2.0);
     }
 
     #[test]

@@ -2,6 +2,7 @@ use crate::constants::lighting;
 use crate::ecs::Entity;
 use crate::scripting::event_tags::event_tag::EventTag;
 use crate::worlds::room::{Exit, Room, RoomId};
+use crate::worlds::RoomDirectionalLight;
 use crate::worlds::world::{World, WorldId, WorldMeta};
 use crate::worlds::WorldPhysics;
 use bishop::prelude::*;
@@ -65,6 +66,7 @@ impl World {
                 darkness: lighting::DEFAULT_ROOM_DARKNESS,
                 ambient_color: lighting::DEFAULT_ROOM_AMBIENT_COLOR,
                 exposure: lighting::DEFAULT_ROOM_EXPOSURE,
+                directional_light: RoomDirectionalLight::default(),
                 singleton: entry.singleton,
             };
             world.add_room(room);
@@ -113,6 +115,7 @@ mod tests {
         assert_eq!(room.darkness, lighting::DEFAULT_ROOM_DARKNESS);
         assert_eq!(room.ambient_color, lighting::DEFAULT_ROOM_AMBIENT_COLOR);
         assert_eq!(room.exposure, lighting::DEFAULT_ROOM_EXPOSURE);
+        assert!(!room.directional_light.enabled);
     }
 
     #[test]

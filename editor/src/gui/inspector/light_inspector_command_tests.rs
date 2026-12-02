@@ -3,7 +3,7 @@ use crate::commands::editor_command_manager::EditorCommand;
 use crate::commands::scene::RemoveComponentCmd;
 use crate::editor_global::{reset_services, set_editor, with_editor};
 use engine_core::ecs::component_registry::COMPONENTS;
-use engine_core::ecs::{AreaLight, DirectionalLight, Glow, PointLight, SpotLight};
+use engine_core::ecs::{AreaLight, Glow, PointLight, SpotLight};
 use engine_core::worlds::RoomId;
 
 #[test]
@@ -16,7 +16,6 @@ fn light_inspector_remove_commands_undo_and_redo_every_light_component() {
     for type_name in [
         PointLight::TYPE_NAME,
         SpotLight::TYPE_NAME,
-        DirectionalLight::TYPE_NAME,
         AreaLight::TYPE_NAME,
         Glow::TYPE_NAME,
     ] {

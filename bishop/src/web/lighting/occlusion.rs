@@ -81,6 +81,32 @@ float visible_to_source(vec2 sample_position, vec2 source_position, float max_di
     }
     return 1.0;
 }
+float visible_to_directional(vec2 sample_position, vec2 direction) {
+    if (occluder_alpha(sample_position) >= 0.5) {
+        return 1.0;
+    }
+    vec2 ray = -normalize(direction);
+    float distance_to_edge = u_resolution.x + u_resolution.y;
+    if (abs(ray.x) > 0.0001) {
+        float edge_x = ray.x < 0.0 ? 0.0 : u_resolution.x;
+        distance_to_edge = min(distance_to_edge, max((edge_x - sample_position.x) / ray.x, 0.0));
+    }
+    if (abs(ray.y) > 0.0001) {
+        float edge_y = ray.y < 0.0 ? 0.0 : u_resolution.y;
+        distance_to_edge = min(distance_to_edge, max((edge_y - sample_position.y) / ray.y, 0.0));
+    }
+    vec2 edge_position = sample_position + ray * distance_to_edge;
+    if (!segment_intersects_occluder_bounds(sample_position, edge_position)) {
+        return 1.0;
+    }
+    float step_count = ceil(distance_to_edge);
+    for (float step_index = 1.0; step_index < step_count; step_index += 1.0) {
+        if (occluder_alpha(sample_position + ray * step_index) >= 0.5) {
+            return 0.0;
+        }
+    }
+    return 1.0;
+}
 vec2 area_sample_position(int index) {
     const vec2 sample_offsets[4] = vec2[4](
         vec2(-0.25, -0.25),
@@ -110,6 +136,9 @@ float distance_to_area_rectangle(vec2 position) {
 }
 bool outside_light_bounds(vec2 sample_position) {
     int kind = int(u_shape.w);
+    if (kind == 2) {
+        return false;
+    }
     float distance_to_source = distance(sample_position, u_source.xy);
     if (kind == 3) {
         distance_to_source = distance_to_area_rectangle(sample_position);
@@ -144,6 +173,11 @@ void main() {
     }
     float coverage = step(0.5, occluder_alpha(sample_position));
     int kind = int(u_shape.w);
+    if (kind == 2) {
+        float visibility = visible_to_directional(sample_position, u_direction_angles.xy);
+        out_color = vec4(coverage, visibility, visibility, visibility);
+        return;
+    }
     if (kind == 3) {
         float visibility_0 = visible_to_source(sample_position, area_sample_position(0), u_source.z);
         float visibility_1 = visible_to_source(sample_position, area_sample_position(1), u_source.z);
@@ -242,6 +276,11 @@ impl OcclusionMaskRenderer {
                     inner_angle_radians,
                     outer_angle_radians,
                 ],
+            ),
+            LightPassGeometry::Directional { direction } => (
+                [0.0; 4],
+                [0.0, 0.0, 0.0, 2.0],
+                [direction[0], direction[1], 0.0, 0.0],
             ),
             LightPassGeometry::Area {
                 center,

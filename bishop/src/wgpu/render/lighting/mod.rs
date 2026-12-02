@@ -10,6 +10,7 @@ use crate::types::Rect;
 use occlusion::OcclusionMaskRenderer;
 
 mod area;
+mod directional;
 mod occlusion;
 mod point;
 mod spot;
@@ -240,6 +241,7 @@ pub(crate) struct LightingRenderer {
     ambient: PassPipeline,
     point: point::PointLightPass,
     spot: spot::SpotLightPass,
+    directional: directional::DirectionalLightPass,
     area: area::AreaLightPass,
     emission: PassPipeline,
     composite: PassPipeline,
@@ -263,6 +265,7 @@ impl LightingRenderer {
         );
         let point = point::PointLightPass::new(device, format, quad.camera_bind_group_layout());
         let spot = spot::SpotLightPass::new(device, format, quad.camera_bind_group_layout());
+        let directional = directional::DirectionalLightPass::new(device, format, quad.camera_bind_group_layout());
         let area = area::AreaLightPass::new(device, format, quad.camera_bind_group_layout());
         let emission = PassPipeline::new(
             device,
@@ -285,7 +288,7 @@ impl LightingRenderer {
             format,
             quad.camera_bind_group_layout(),
         );
-        Self { ambient, point, spot, area, emission, composite, occlusion }
+        Self { ambient, point, spot, directional, area, emission, composite, occlusion }
     }
 
     pub(crate) fn ambient(
@@ -362,6 +365,9 @@ impl LightingRenderer {
                 destination,
                 visibility_mask,
                 params,
+            ),
+            LightPassGeometry::Directional { .. } => self.directional.render(
+                device, queue, encoder, quad, source, destination, visibility_mask, params,
             ),
             LightPassGeometry::Area { .. } => self.area.render(
                 device,

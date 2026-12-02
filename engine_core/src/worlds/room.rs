@@ -6,6 +6,7 @@ use crate::ecs::{AudioSource, Entity, Name, Pivot, RoomCamera, Singleton, Transf
 use crate::scripting::event_tags::event_tag::EventTag;
 use crate::tiles::tilemap::TileMap;
 use crate::worlds::room_layers::{RoomLayer, RoomLayers};
+use crate::worlds::RoomDirectionalLight;
 use bishop::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_with::FromInto;
@@ -50,6 +51,9 @@ pub struct Room {
     pub ambient_color: Color,
     /// Room exposure multiplier.
     pub exposure: f32,
+    /// Optional room-wide directional light.
+    #[serde(default)]
+    pub directional_light: RoomDirectionalLight,
     pub singleton: Entity,
 }
 
@@ -75,6 +79,7 @@ impl Default for Room {
             darkness: lighting::DEFAULT_ROOM_DARKNESS,
             ambient_color: lighting::DEFAULT_ROOM_AMBIENT_COLOR,
             exposure: lighting::DEFAULT_ROOM_EXPOSURE,
+            directional_light: RoomDirectionalLight::default(),
             singleton: Entity::default(),
         }
     }
@@ -107,6 +112,7 @@ impl Room {
             darkness: lighting::DEFAULT_ROOM_DARKNESS,
             ambient_color: lighting::DEFAULT_ROOM_AMBIENT_COLOR,
             exposure: lighting::DEFAULT_ROOM_EXPOSURE,
+            directional_light: RoomDirectionalLight::default(),
             singleton: Self::create_room_singleton_entity(ecs, room_id),
         };
 
@@ -407,6 +413,7 @@ mod tests {
         assert_eq!(room.darkness, lighting::DEFAULT_ROOM_DARKNESS);
         assert_eq!(room.ambient_color, lighting::DEFAULT_ROOM_AMBIENT_COLOR);
         assert_eq!(room.exposure, lighting::DEFAULT_ROOM_EXPOSURE);
+        assert!(!room.directional_light.enabled);
     }
 
     #[test]

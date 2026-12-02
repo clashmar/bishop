@@ -125,6 +125,7 @@ pub fn render_room<C: BishopContext>(
         render_system.rt_height,
         world_to_target_scale,
         pixel_grid_origin,
+        current_room,
         &visible_layers.ordered_layers,
         &layer_maps,
     );
@@ -429,6 +430,9 @@ impl RoomSceneDrawContext<'_, '_> {
                 range * 2.0,
                 range * 2.0,
             ),
+            LightPassGeometry::Directional { .. } => {
+                Rect::new(0.0, 0.0, self.target_width, self.target_height)
+            }
             LightPassGeometry::Area {
                 center,
                 width,

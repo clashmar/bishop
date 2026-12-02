@@ -79,6 +79,11 @@ impl LightSettingsControls {
         4 + usize::from(self.pixel_size_visible.get())
     }
 
+    /// Returns the row count without the fixed layer-scope row.
+    pub(crate) fn rows_without_scope(&self) -> usize {
+        3 + usize::from(self.pixel_size_visible.get())
+    }
+
     pub(crate) fn was_input_active(&self) -> bool {
         self.was_editing.get()
     }
@@ -90,6 +95,30 @@ impl LightSettingsControls {
         rect: Rect,
         y: f32,
         settings: &mut LightSettings,
+    ) -> f32 {
+        self.draw_with_scope(ctx, blocked, rect, y, settings, true)
+    }
+
+    /// Draws shared settings while fixing the light scope to all visible layers.
+    pub(crate) fn draw_without_scope(
+        &mut self,
+        ctx: &mut WgpuContext,
+        blocked: bool,
+        rect: Rect,
+        y: f32,
+        settings: &mut LightSettings,
+    ) -> f32 {
+        self.draw_with_scope(ctx, blocked, rect, y, settings, false)
+    }
+
+    fn draw_with_scope(
+        &mut self,
+        ctx: &mut WgpuContext,
+        blocked: bool,
+        rect: Rect,
+        y: f32,
+        settings: &mut LightSettings,
+        scope_editable: bool,
     ) -> f32 {
         self.was_editing.set(false);
         let mut y = y;
@@ -138,23 +167,26 @@ impl LightSettingsControls {
         }
         y += FIELD_HEIGHT + FIELD_GAP;
 
-        draw_label(ctx, "Layer Scope:", rect, y);
-        let scope_label = settings.layer_scope.to_string();
-        if let Some(scope) = Dropdown::new(
-            self.scope_id,
-            field_rect_with_label_width(rect, y, LABEL_WIDTH + 8.0),
-            &scope_label,
-            &LightingLayerScope::ALL,
-            |scope| scope.to_string(),
-        )
-        .suppressed(blocked)
-        .show(ctx)
-        {
-            settings.layer_scope = scope;
-            self.was_editing.set(true);
+        if scope_editable {
+            draw_label(ctx, "Layer Scope:", rect, y);
+            let scope_label = settings.layer_scope.to_string();
+            if let Some(scope) = Dropdown::new(
+                self.scope_id,
+                field_rect_with_label_width(rect, y, LABEL_WIDTH + 8.0),
+                &scope_label,
+                &LightingLayerScope::ALL,
+                |scope| scope.to_string(),
+            )
+            .suppressed(blocked)
+            .show(ctx)
+            {
+                settings.layer_scope = scope;
+                self.was_editing.set(true);
+            }
+            y += FIELD_HEIGHT + FIELD_GAP;
+        } else {
+            settings.layer_scope = LightingLayerScope::AllVisibleLayers;
         }
-        y += FIELD_HEIGHT + FIELD_GAP;
-
         draw_label(ctx, "Style:", rect, y);
         let style_label = settings.style.to_string();
         if let Some(style) = Dropdown::new(

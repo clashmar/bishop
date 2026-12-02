@@ -104,12 +104,7 @@ pub(crate) enum RoutedLightKind {
         outer_angle_radians: f32,
     },
     Directional {
-        origin: Vec2,
         direction: Vec2,
-        range: f32,
-        attenuation: f32,
-        inner_angle_radians: f32,
-        outer_angle_radians: f32,
     },
     Area {
         center: Vec2,

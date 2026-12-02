@@ -69,15 +69,6 @@
 ---@class Damage
 ---@field amount number
 
----@class DirectionalLight
----@field direction vec2
----@field range number
----@field attenuation number
----@field inner_angle_degrees number
----@field outer_angle_degrees number
----@field settings LightSettings
----@field shadow ShadowSettings
-
 ---@alias FacingDirection Direction
 
 --- Marker component
@@ -216,7 +207,6 @@
 ---@field Cover "Cover"
 ---@field CurrentFrame "CurrentFrame"
 ---@field Damage "Damage"
----@field DirectionalLight "DirectionalLight"
 ---@field FacingDirection "FacingDirection"
 ---@field Global "Global"
 ---@field Glow "Glow"
@@ -259,7 +249,6 @@ C.Collider = "Collider"
 C.Cover = "Cover"
 C.CurrentFrame = "CurrentFrame"
 C.Damage = "Damage"
-C.DirectionalLight = "DirectionalLight"
 C.FacingDirection = "FacingDirection"
 C.Global = "Global"
 C.Glow = "Glow"

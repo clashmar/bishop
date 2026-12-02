@@ -41,3 +41,16 @@ fn light_inspector_shared_settings_controls_start_without_an_active_edit() {
 
     assert!(!controls.was_input_active());
 }
+
+#[test]
+fn room_directional_settings_rows_exclude_the_fixed_layer_scope_control() {
+    let controls = LightSettingsControls::default();
+    let mut settings = LightSettings::default();
+
+    controls.sync(&settings);
+    assert_eq!(controls.rows_without_scope(), controls.rows() - 1);
+
+    settings.style = LightStyle::Pixel;
+    controls.sync(&settings);
+    assert_eq!(controls.rows_without_scope(), controls.rows() - 1);
+}

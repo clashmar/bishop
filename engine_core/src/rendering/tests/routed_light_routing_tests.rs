@@ -80,12 +80,7 @@ fn routed_light_kinds_keep_deterministic_layer_and_occluder_associations() {
             LightingLayerScope::OwningLayer,
             3.0,
             RoutedLightKind::Directional {
-                origin: Vec2::ZERO,
                 direction: Vec2::new(0.0, 1.0),
-                range: 64.0,
-                attenuation: 1.0,
-                inner_angle_radians: 20.0_f32.to_radians(),
-                outer_angle_radians: 40.0_f32.to_radians(),
             },
         ),
         routed_light(
@@ -213,12 +208,7 @@ fn co_located_light_kinds_keep_separate_occlusion_sets_and_softness() {
             LightingLayerScope::OwningLayer,
             0.75,
             RoutedLightKind::Directional {
-                origin: Vec2::ZERO,
                 direction: Vec2::Y,
-                range: 64.0,
-                attenuation: 1.0,
-                inner_angle_radians: 20.0_f32.to_radians(),
-                outer_angle_radians: 40.0_f32.to_radians(),
             },
         ),
         routed_light(
@@ -304,12 +294,7 @@ fn routed_lights_drop_hidden_owners_for_every_source_kind() {
             LightingLayerScope::AllVisibleLayers,
             0.0,
             RoutedLightKind::Directional {
-                origin: Vec2::ZERO,
                 direction: Vec2::X,
-                range: 64.0,
-                attenuation: 1.0,
-                inner_angle_radians: 20.0_f32.to_radians(),
-                outer_angle_radians: 40.0_f32.to_radians(),
             },
         ),
         routed_light(
