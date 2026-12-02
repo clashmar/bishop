@@ -112,7 +112,7 @@ pub(super) fn compiled(
     let mut manager = AnimationControllerManager::default();
     manager
         .get_or_load(id, &registry, Some(&source))
-        .map(Clone::clone)
+        .cloned()
         .map_err(|diagnostic| diagnostic.message.clone())
 }
 

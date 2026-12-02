@@ -9,7 +9,7 @@ use crate::ecs::component_registry::{COMPONENTS, ConditionFieldReader};
 use crate::ecs::reflect_field::ConditionFieldType;
 use crate::storage::ResourceSource;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Owns cached controller definitions and load diagnostics.
 #[derive(Debug, Default)]
@@ -170,7 +170,7 @@ impl CompiledController {
 
 fn compile_transitions(
     id: AnimationControllerId,
-    resource_path: &PathBuf,
+    resource_path: &Path,
     definition: &AnimationController,
 ) -> Result<Vec<CompiledTransition>, AnimationControllerDiagnostic> {
     definition
@@ -192,7 +192,7 @@ fn compile_transitions(
 
 fn compile_condition(
     id: AnimationControllerId,
-    resource_path: &PathBuf,
+    resource_path: &Path,
     condition: &TransitionCondition,
 ) -> Result<CompiledCondition, AnimationControllerDiagnostic> {
     let TransitionCondition::ComponentField {
@@ -211,21 +211,21 @@ fn compile_condition(
     else {
         return Err(diagnostic(
             id,
-            Some(resource_path.clone()),
+            Some(resource_path.to_path_buf()),
             format!("condition references unregistered component '{component_type}'"),
         ));
     };
     let (Some(reader), Some(schema)) = (registry.condition_field, registry.condition_fields) else {
         return Err(diagnostic(
             id,
-            Some(resource_path.clone()),
+            Some(resource_path.to_path_buf()),
             format!("component '{component_type}' does not expose condition fields"),
         ));
     };
     let Some(field) = schema().iter().find(|field| field.name == field_name) else {
         return Err(diagnostic(
             id,
-            Some(resource_path.clone()),
+            Some(resource_path.to_path_buf()),
             format!("component '{component_type}' has no condition field '{field_name}'"),
         ));
     };
@@ -250,7 +250,7 @@ fn compile_condition(
 
 fn validate_condition_operand(
     id: AnimationControllerId,
-    resource_path: &PathBuf,
+    resource_path: &Path,
     component_type: &str,
     field_name: &str,
     field_type: ConditionFieldType,
@@ -278,7 +278,7 @@ fn validate_condition_operand(
     if !valid {
         return Err(diagnostic(
             id,
-            Some(resource_path.clone()),
+            Some(resource_path.to_path_buf()),
             format!(
                 "condition for '{component_type}.{field_name}' has an unsupported operator or value"
             ),
@@ -293,7 +293,7 @@ fn validate_condition_operand(
 
 fn validate_definition(
     id: AnimationControllerId,
-    resource_path: &PathBuf,
+    resource_path: &Path,
     definition: &AnimationController,
 ) -> Result<(), AnimationControllerDiagnostic> {
     let mut state_ids = HashSet::with_capacity(definition.states.len());
@@ -301,7 +301,7 @@ fn validate_definition(
         if !state_ids.insert(state.id) {
             return Err(diagnostic(
                 id,
-                Some(resource_path.clone()),
+                Some(resource_path.to_path_buf()),
                 format!("duplicate state id {}", state.id.0),
             ));
         }
@@ -310,7 +310,7 @@ fn validate_definition(
     if !state_ids.contains(&definition.entry_state) {
         return Err(diagnostic(
             id,
-            Some(resource_path.clone()),
+            Some(resource_path.to_path_buf()),
             format!("entry state {} does not exist", definition.entry_state.0),
         ));
     }
@@ -319,7 +319,7 @@ fn validate_definition(
         if transition.conditions.is_empty() {
             return Err(diagnostic(
                 id,
-                Some(resource_path.clone()),
+                Some(resource_path.to_path_buf()),
                 "transition has no conditions",
             ));
         }
@@ -333,7 +333,7 @@ fn validate_definition(
                 {
                     return Err(diagnostic(
                         id,
-                        Some(resource_path.clone()),
+                        Some(resource_path.to_path_buf()),
                         "ClipFinished requires a state-local source",
                     ));
                 }
@@ -342,14 +342,14 @@ fn validate_definition(
                 let Some(state) = definition.states.iter().find(|state| state.id == source) else {
                     return Err(diagnostic(
                         id,
-                        Some(resource_path.clone()),
+                        Some(resource_path.to_path_buf()),
                         format!("transition source state {} does not exist", source.0),
                     ));
                 };
                 if transition.target == source && !transition.reenter {
                     return Err(diagnostic(
                         id,
-                        Some(resource_path.clone()),
+                        Some(resource_path.to_path_buf()),
                         "self-transition must enable re-entry",
                     ));
                 }
@@ -361,7 +361,7 @@ fn validate_definition(
                 {
                     return Err(diagnostic(
                         id,
-                        Some(resource_path.clone()),
+                        Some(resource_path.to_path_buf()),
                         "ClipFinished requires a one-shot source state",
                     ));
                 }
@@ -371,7 +371,7 @@ fn validate_definition(
         if !state_ids.contains(&transition.target) {
             return Err(diagnostic(
                 id,
-                Some(resource_path.clone()),
+                Some(resource_path.to_path_buf()),
                 format!("transition target state {} does not exist", transition.target.0),
             ));
         }

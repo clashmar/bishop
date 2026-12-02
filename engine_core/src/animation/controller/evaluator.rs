@@ -92,13 +92,13 @@ pub fn evaluate_controller(
     }
 
     if animation.controller_override {
-        if current_override_finished(animation) {
-            if !animation.resume_controller_clip(&active_state.clip) {
-                animation.controller_diagnostic = Some(controller.diagnostic(format!(
-                    "active state '{}' references an unavailable animation clip",
-                    active_state.name
-                )));
-            }
+        if current_override_finished(animation)
+            && !animation.resume_controller_clip(&active_state.clip)
+        {
+            animation.controller_diagnostic = Some(controller.diagnostic(format!(
+                "active state '{}' references an unavailable animation clip",
+                active_state.name
+            )));
         }
         return;
     }
