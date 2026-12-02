@@ -16,7 +16,6 @@ use crate::shared::scene_ui::inspector::{
 use bishop::prelude::*;
 use engine_core::game::GameCtxMut;
 use engine_core::ecs::*;
-use engine_core::tiles::TileDefId;
 use engine_core::worlds::RoomId;
 use engine_core::storage::editor_config;
 use widgets::{
@@ -32,7 +31,7 @@ pub struct Inspector {
     pub world: WorldProperties,
     pub world_overview: WorldOverviewProperties,
     pub room: RoomProperties,
-    pub tilemap: TilemapProperties,
+    pub(crate) tilemap: TilemapProperties,
     pub entity: Option<EntityInspector>,
     cycle_entities: Vec<Entity>,
     cycle_world_count: usize,
@@ -166,11 +165,6 @@ impl Inspector {
     /// Returns whether the active pane is targeting an entity.
     pub fn has_target(&self) -> bool {
         matches!(self.active, ActivePane::Entity)
-    }
-
-    /// Returns the active tile brush, if one is selected.
-    pub fn selected_tile_brush(&self) -> Option<TileDefId> {
-        self.tilemap.selected_brush_id()
     }
 
     /// Moves the inspector target to the next cycle entity and returns it.

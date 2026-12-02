@@ -275,9 +275,9 @@ impl RoomEditor {
                 self.tilemap_editor.set_mode(self.tilemap_sub_mode);
                 self.tilemap_editor.sub_mode_rect = self.sub_mode_rect;
                 self.tilemap_editor
-                    .set_selected_tile(self.inspector.selected_tile_brush());
+                    .set_selected_tile(self.inspector.tilemap.selected_brush_id());
                 self.tilemap_editor.sync_adjacent_exits(&adjacent_exits);
-                self.tilemap_editor.update(
+                let tilemap_output = self.tilemap_editor.update(
                     ctx,
                     self.inspector.is_mouse_over(ctx),
                     camera,
@@ -289,6 +289,9 @@ impl RoomEditor {
                         tile_registry,
                     },
                 );
+                self.inspector
+                    .tilemap
+                    .select_picked_tile(tile_registry, tilemap_output.picked_tile_id);
             }
             RoomEditorMode::Scene => {
                 self.update_scene_mode(

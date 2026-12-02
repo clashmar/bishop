@@ -2,8 +2,8 @@ use super::brush_preview::{draw_brush_preview, resolve_brush_source};
 mod interactions;
 pub use interactions::TilemapTool;
 use interactions::{
-    can_start_tile_stroke, edit_room_exits, should_edit_exit_with_left_press, TileStrokeState,
-    TilemapToolState,
+    can_start_tile_stroke, edit_room_exits, pick_tile_at, should_edit_exit_with_left_press,
+    should_show_tile_brush_preview, TileStrokeState, TilemapToolState,
 };
 use crate::commands::room::*;
 use crate::editor_assets::assets::*;
@@ -19,6 +19,7 @@ use engine_core::assets::SpriteManager;
 use engine_core::controls::Controls;
 use engine_core::ecs::Ecs;
 use engine_core::rendering::{visible_layers_for_state, RoomCompositionContext, RoomRenderState};
+use engine_core::theme::with_theme;
 use engine_core::tiles::{draw_room_tile_placements, TileDefId, TileMap, TileRegistry};
 use engine_core::worlds::*;
 
@@ -63,6 +64,12 @@ pub(crate) struct TilemapUpdateContext<'a> {
     pub(crate) other_bounds: &'a [(Vec2, Vec2)],
     pub(crate) grid_size: f32,
     pub(crate) tile_registry: &'a TileRegistry,
+}
+
+/// Interaction results produced by one tilemap editor update.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TilemapEditorOutput {
+    pub(crate) picked_tile_id: Option<TileDefId>,
 }
 
 #[derive(Clone, Copy)]
@@ -150,7 +157,7 @@ impl TileMapEditor {
         room: &mut Room,
         ecs: &Ecs,
         update_ctx: TilemapUpdateContext<'_>,
-    ) {
+    ) -> TilemapEditorOutput {
         self.clear_released_stroke_preview();
 
         if !self.initialized {
@@ -184,13 +191,14 @@ impl TileMapEditor {
 
         self.consume_ui_click(ctx, camera);
 
+        let mut output = TilemapEditorOutput::default();
         if !drag_active && (!self.ui_was_clicked || self.active_stroke.is_some()) {
             let room_position = room.position;
             let idx = room.current_variant_index();
             match self.mode {
                 TilemapEditorMode::Tiles => {
                     self.cancel_stroke_if_room_changed(room.id);
-                    self.handle_tile_stroke(
+                    output.picked_tile_id = self.handle_tile_stroke(
                         ctx,
                         camera,
                         &room.variants[idx].tilemap,
@@ -208,6 +216,7 @@ impl TileMapEditor {
                 },
             }
         }
+        output
     }
 
     pub fn draw(
@@ -274,7 +283,7 @@ impl TileMapEditor {
                 );
             }
         }
-        if matches!(self.mode, TilemapEditorMode::Tiles)
+        if should_show_tile_brush_preview(self.mode, self.active_tool())
             && self.active_stroke.is_none()
             && self.released_stroke_preview.is_none()
             && !self.is_mouse_over_ui(ctx, camera)
@@ -466,7 +475,7 @@ impl TileMapEditor {
         map: &TileMap,
         ecs: &Ecs,
         room_ctx: TilePlacementContext,
-    ) {
+    ) -> Option<TileDefId> {
         let mouse_over_ui = self.is_mouse_over_ui(ctx, camera);
         let hovered_cell = if mouse_over_ui {
             None
@@ -483,12 +492,26 @@ impl TileMapEditor {
         let left_pressed = ctx.is_mouse_button_pressed(MouseButton::Left);
         let left_down = ctx.is_mouse_button_down(MouseButton::Left);
         let left_released = ctx.is_mouse_button_released(MouseButton::Left);
+        let tool = self.active_tool();
+
+        if self.active_stroke.is_none() && tool == TilemapTool::Pick {
+            if !can_start_tile_stroke(left_pressed, self.ui_was_clicked, mouse_over_ui) {
+                return None;
+            }
+            let cell = hovered_cell?;
+            return pick_tile_at(
+                &mut self.tool_state,
+                ecs,
+                room_ctx.room_id,
+                self.active_layer,
+                cell,
+            );
+        }
 
         if self.active_stroke.is_none()
             && can_start_tile_stroke(left_pressed, self.ui_was_clicked, mouse_over_ui)
             && hovered_cell.is_some()
         {
-            let tool = self.active_tool();
             let brush = match tool {
                 TilemapTool::Paint => self.selected_tile_def.filter(|definition| {
                     resolve_brush_source(room_ctx.tile_registry, *definition).is_some()
@@ -520,6 +543,7 @@ impl TileMapEditor {
         if left_released {
             self.finish_tile_stroke();
         }
+        None
     }
 
     fn finish_tile_stroke(&mut self) {
@@ -640,7 +664,14 @@ impl TileMapEditor {
 
             match self.mode {
                 TilemapEditorMode::Tiles => {
-                    ctx.draw_rectangle_lines(x, y, grid_size, grid_size, line_width, Color::RED);
+                    ctx.draw_rectangle_lines(
+                        x,
+                        y,
+                        grid_size,
+                        grid_size,
+                        line_width,
+                        with_theme(|theme| theme.highlight),
+                    );
                 }
                 TilemapEditorMode::Exits => {
                     let exit_direction = self.exit_direction_from_position(tile_pos, map);

@@ -4,7 +4,7 @@ use crate::editor_assets::assets::{delete_icon, edit_icon, select_icon};
 use crate::gui::mode_selector::ModeInfo;
 use bishop::prelude::{Texture2D, WgpuContext};
 use engine_core::controls::Controls;
-use engine_core::ecs::TilePlacement;
+use engine_core::ecs::{Ecs, TilePlacement};
 use engine_core::tiles::TileDefId;
 use engine_core::worlds::{Exit, RoomId, RoomLayer};
 use std::collections::HashSet;
@@ -61,12 +61,14 @@ impl ModeInfo for TilemapTool {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct TilemapToolState {
     active_tool: TilemapTool,
+    last_edit_tool: TilemapTool,
 }
 
 impl Default for TilemapToolState {
     fn default() -> Self {
         Self {
             active_tool: TilemapTool::Paint,
+            last_edit_tool: TilemapTool::Paint,
         }
     }
 }
@@ -81,13 +83,24 @@ impl TilemapToolState {
             return;
         }
 
+        if matches!(tool, TilemapTool::Paint | TilemapTool::Erase) {
+            self.last_edit_tool = tool;
+        }
         self.active_tool = tool;
     }
 
     pub(super) fn set_mode(&mut self, mode: TilemapEditorMode) {
         if !self.active_tool.is_available_in(mode) {
             self.active_tool = TilemapTool::Paint;
+            self.last_edit_tool = TilemapTool::Paint;
         }
+    }
+
+    pub(super) fn complete_pick(&mut self, picked_tile: Option<TileDefId>) -> Option<TileDefId> {
+        if picked_tile.is_some() {
+            self.active_tool = self.last_edit_tool;
+        }
+        picked_tile
     }
 }
 
@@ -194,6 +207,30 @@ pub(super) fn can_start_tile_stroke(
     mouse_over_ui: bool,
 ) -> bool {
     mouse_pressed && !ui_was_clicked && !mouse_over_ui
+}
+
+pub(super) fn should_show_tile_brush_preview(
+    mode: TilemapEditorMode,
+    tool: TilemapTool,
+) -> bool {
+    matches!(mode, TilemapEditorMode::Tiles) && tool != TilemapTool::Pick
+}
+
+pub(super) fn pick_tile_at(
+    tool_state: &mut TilemapToolState,
+    ecs: &Ecs,
+    room_id: RoomId,
+    layer: RoomLayer,
+    cell: (usize, usize),
+) -> Option<TileDefId> {
+    if tool_state.active_tool() != TilemapTool::Pick {
+        return None;
+    }
+
+    let picked_tile = ecs
+        .tile_placement_at(room_id, layer, cell.0, cell.1)
+        .map(|placement| placement.definition);
+    tool_state.complete_pick(picked_tile)
 }
 
 pub(super) fn edit_room_exits(

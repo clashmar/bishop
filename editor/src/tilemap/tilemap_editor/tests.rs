@@ -2,7 +2,7 @@
     use crate::app::EditorMode;
     use crate::editor_global::{apply_pending_commands, with_editor};
     use crate::test_utils::setup_editor;
-    use engine_core::ecs::TilePlacement;
+    use engine_core::ecs::{CurrentRoom, Ecs, TilePlacement};
 
     #[test]
     fn upsert_exit_replaces_same_layer_exit_without_touching_other_layer() {
@@ -474,4 +474,64 @@
         assert!(should_edit_exit_with_left_press(TilemapTool::Paint, true));
         assert!(should_edit_exit_with_left_press(TilemapTool::Erase, true));
         assert!(!should_edit_exit_with_left_press(TilemapTool::Pick, true));
+    }
+
+    #[test]
+    fn tilemap_picker_returns_a_tile_from_the_requested_layer_and_restores_the_tool() {
+        let room_id = RoomId(1);
+        let mut ecs = Ecs::default();
+        let front = ecs.create_entity().finish();
+        ecs.insert_component(front, TilePlacement::new(TileDefId(41), 1, 1));
+        ecs.insert_component(front, CurrentRoom::front(room_id));
+        let back = ecs.create_entity().finish();
+        ecs.insert_component(back, TilePlacement::new(TileDefId(42), 1, 1));
+        ecs.insert_component(back, CurrentRoom::new(room_id, RoomLayer::Back));
+
+        let mut tools = TilemapToolState::default();
+        tools.select(TilemapTool::Erase, TilemapEditorMode::Tiles);
+        tools.select(TilemapTool::Pick, TilemapEditorMode::Tiles);
+        assert_eq!(
+            pick_tile_at(&mut tools, &ecs, room_id, RoomLayer::Front, (1, 1)),
+            Some(TileDefId(41))
+        );
+        assert_eq!(tools.active_tool(), TilemapTool::Erase);
+        tools.select(TilemapTool::Pick, TilemapEditorMode::Tiles);
+        assert_eq!(
+            pick_tile_at(&mut tools, &ecs, room_id, RoomLayer::Back, (1, 1)),
+            Some(TileDefId(42))
+        );
+        assert_eq!(tools.active_tool(), TilemapTool::Erase);
+    }
+
+    #[test]
+    fn brush_preview_is_hidden_only_while_pick_is_active() {
+        assert!(should_show_tile_brush_preview(
+            TilemapEditorMode::Tiles,
+            TilemapTool::Paint
+        ));
+        assert!(should_show_tile_brush_preview(
+            TilemapEditorMode::Tiles,
+            TilemapTool::Erase
+        ));
+        assert!(!should_show_tile_brush_preview(
+            TilemapEditorMode::Tiles,
+            TilemapTool::Pick
+        ));
+        assert!(!should_show_tile_brush_preview(
+            TilemapEditorMode::Exits,
+            TilemapTool::Paint
+        ));
+    }
+
+    #[test]
+    fn tilemap_picker_empty_cell_keeps_pick_tool_active() {
+        let mut tools = TilemapToolState::default();
+        tools.select(TilemapTool::Erase, TilemapEditorMode::Tiles);
+        tools.select(TilemapTool::Pick, TilemapEditorMode::Tiles);
+
+        assert_eq!(
+            pick_tile_at(&mut tools, &Ecs::default(), RoomId(1), RoomLayer::Front, (0, 0)),
+            None
+        );
+        assert_eq!(tools.active_tool(), TilemapTool::Pick);
     }

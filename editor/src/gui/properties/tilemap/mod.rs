@@ -125,8 +125,27 @@ impl TilemapProperties {
         }
     }
 
-    pub fn selected_brush_id(&self) -> Option<TileDefId> {
+    pub(crate) fn selected_brush_id(&self) -> Option<TileDefId> {
         self.state.brush_tile_id
+    }
+
+    /// Selects a valid picked definition as the palette entry and active brush.
+    pub(crate) fn select_picked_tile(
+        &mut self,
+        tile_registry: &TileRegistry,
+        tile_id: Option<TileDefId>,
+    ) {
+        let Some(tile_id) = tile_id else {
+            return;
+        };
+        let Some(set_id) = tile_registry.set_for_definition(tile_id).map(|set| set.id) else {
+            return;
+        };
+
+        self.state.selected_set_id = Some(set_id);
+        self.state.selected_tile_id = Some(tile_id);
+        self.state.brush_tile_id = Some(tile_id);
+        self.state.pending_select_newest_set = false;
     }
 
     /// Collapses tilemap properties and nested component modules.
@@ -292,6 +311,55 @@ mod tests {
 
         assert_eq!(state.selected_tile_id, Some(first_entries[1]));
         assert_eq!(state.brush_tile_id, Some(second_entries[0]));
+    }
+
+    #[test]
+    fn tilemap_picker_selects_the_owning_set_entry_and_active_brush_together() {
+        let mut registry = TileRegistry::default();
+        let (first_set, first_entries) = create_grid_set(&mut registry, "First", SpriteId(1), 16);
+        let (second_set, second_entries) = create_grid_set(&mut registry, "Second", SpriteId(2), 8);
+        let mut properties = TilemapProperties::new();
+        properties.state.selected_set_id = Some(first_set);
+        properties.state.selected_tile_id = Some(first_entries[1]);
+        properties.state.brush_tile_id = Some(first_entries[0]);
+
+        properties.select_picked_tile(&registry, Some(second_entries[0]));
+
+        assert_eq!(properties.state.selected_set_id, Some(second_set));
+        assert_eq!(properties.state.selected_tile_id, Some(second_entries[0]));
+        assert_eq!(properties.state.brush_tile_id, Some(second_entries[0]));
+    }
+
+    #[test]
+    fn tilemap_picker_without_a_definition_leaves_palette_and_brush_unchanged() {
+        let mut registry = TileRegistry::default();
+        let (set_id, entries) = create_grid_set(&mut registry, "Existing", SpriteId(1), 16);
+        let mut properties = TilemapProperties::new();
+        properties.state.selected_set_id = Some(set_id);
+        properties.state.selected_tile_id = Some(entries[1]);
+        properties.state.brush_tile_id = Some(entries[0]);
+
+        properties.select_picked_tile(&registry, None);
+
+        assert_eq!(properties.state.selected_set_id, Some(set_id));
+        assert_eq!(properties.state.selected_tile_id, Some(entries[1]));
+        assert_eq!(properties.state.brush_tile_id, Some(entries[0]));
+    }
+
+    #[test]
+    fn tilemap_picker_rejects_unowned_definition_without_changing_palette_or_brush() {
+        let mut registry = TileRegistry::default();
+        let (set_id, entries) = create_grid_set(&mut registry, "Existing", SpriteId(1), 16);
+        let mut properties = TilemapProperties::new();
+        properties.state.selected_set_id = Some(set_id);
+        properties.state.selected_tile_id = Some(entries[1]);
+        properties.state.brush_tile_id = Some(entries[0]);
+
+        properties.select_picked_tile(&registry, Some(TileDefId(usize::MAX)));
+
+        assert_eq!(properties.state.selected_set_id, Some(set_id));
+        assert_eq!(properties.state.selected_tile_id, Some(entries[1]));
+        assert_eq!(properties.state.brush_tile_id, Some(entries[0]));
     }
 
     #[test]
