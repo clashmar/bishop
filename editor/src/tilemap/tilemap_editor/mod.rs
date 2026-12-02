@@ -1,7 +1,10 @@
 use super::brush_preview::{draw_brush_preview, resolve_brush_source};
 mod interactions;
 pub use interactions::TilemapTool;
-use interactions::TilemapToolState;
+use interactions::{
+    can_start_tile_stroke, edit_room_exits, should_edit_exit_with_left_press, TileStrokeState,
+    TilemapToolState,
+};
 use crate::commands::room::*;
 use crate::editor_assets::assets::*;
 use crate::editor_global::{push_command, push_toast};
@@ -14,7 +17,7 @@ use crate::tilemap::resize_handle::*;
 use bishop::prelude::*;
 use engine_core::assets::SpriteManager;
 use engine_core::controls::Controls;
-use engine_core::ecs::{Ecs, TilePlacement};
+use engine_core::ecs::Ecs;
 use engine_core::rendering::{visible_layers_for_state, RoomCompositionContext, RoomRenderState};
 use engine_core::tiles::{draw_room_tile_placements, TileDefId, TileMap, TileRegistry};
 use engine_core::worlds::*;
@@ -70,6 +73,12 @@ struct TilePlacementContext<'a> {
     tile_registry: &'a TileRegistry,
 }
 
+struct ReleasedTileStrokePreview {
+    room_id: RoomId,
+    layer: RoomLayer,
+    changes: Vec<TilePlacementChange>,
+}
+
 pub struct TileMapEditor {
     pub mode: TilemapEditorMode,
     pub active_layer: RoomLayer,
@@ -78,6 +87,8 @@ pub struct TileMapEditor {
     preview_valid: bool,
     selected_tile_def: Option<TileDefId>,
     tool_state: TilemapToolState,
+    active_stroke: Option<TileStrokeState>,
+    released_stroke_preview: Option<ReleasedTileStrokePreview>,
     external_ui_blocked: bool,
     ui_was_clicked: bool,
     initialized: bool,
@@ -96,6 +107,8 @@ impl TileMapEditor {
             preview_valid: true,
             selected_tile_def: None,
             tool_state: TilemapToolState::default(),
+            active_stroke: None,
+            released_stroke_preview: None,
             external_ui_blocked: false,
             ui_was_clicked: false,
             initialized: false,
@@ -117,6 +130,9 @@ impl TileMapEditor {
     }
 
     pub fn set_mode(&mut self, mode: TilemapEditorMode) {
+        if self.mode != mode {
+            self.active_stroke = None;
+        }
         self.mode = mode;
         self.tool_state.set_mode(mode);
     }
@@ -135,6 +151,8 @@ impl TileMapEditor {
         ecs: &Ecs,
         update_ctx: TilemapUpdateContext<'_>,
     ) {
+        self.clear_released_stroke_preview();
+
         if !self.initialized {
             self.ui_was_clicked = true;
             self.initialized = true;
@@ -166,30 +184,28 @@ impl TileMapEditor {
 
         self.consume_ui_click(ctx, camera);
 
-        if !self.ui_was_clicked && !drag_active {
+        if !drag_active && (!self.ui_was_clicked || self.active_stroke.is_some()) {
             let room_position = room.position;
             let idx = room.current_variant_index();
             match self.mode {
-                TilemapEditorMode::Tiles => self.handle_tile_placement(
-                    ctx,
-                    camera,
-                    &room.variants[idx].tilemap,
-                    ecs,
-                    TilePlacementContext {
-                        room_id: room.id,
-                        room_position,
-                        grid_size: update_ctx.grid_size,
-                        tile_registry: update_ctx.tile_registry,
-                    },
-                ),
-                TilemapEditorMode::Exits => self.handle_exit_placement(
-                    ctx,
-                    camera,
-                    &room.variants[idx].tilemap,
-                    &mut room.exits,
-                    room_position,
-                    update_ctx.grid_size,
-                ),
+                TilemapEditorMode::Tiles => {
+                    self.cancel_stroke_if_room_changed(room.id);
+                    self.handle_tile_stroke(
+                        ctx,
+                        camera,
+                        &room.variants[idx].tilemap,
+                        ecs,
+                        TilePlacementContext {
+                            room_id: room.id,
+                            room_position,
+                            grid_size: update_ctx.grid_size,
+                            tile_registry: update_ctx.tile_registry,
+                        },
+                    );
+                },
+                TilemapEditorMode::Exits => {
+                    self.handle_exit_placement(ctx, camera, room, update_ctx.grid_size)
+                },
             }
         }
     }
@@ -230,8 +246,39 @@ impl TileMapEditor {
                 tile_registry,
                 sprite_manager,
             );
+            let stroke_preview = self
+                .active_stroke
+                .as_ref()
+                .filter(|stroke| {
+                    stroke.layer() == layer && stroke.tool() == TilemapTool::Paint
+                })
+                .map(|stroke| stroke.preview_changes())
+                .or_else(|| {
+                    self.released_stroke_preview
+                        .as_ref()
+                        .filter(|preview| {
+                            self.mode == TilemapEditorMode::Tiles
+                                && preview.room_id == room_id
+                                && preview.layer == layer
+                        })
+                        .map(|preview| preview.changes.as_slice())
+                });
+            if let Some(changes) = stroke_preview {
+                Self::draw_stroke_preview(
+                    ctx,
+                    sprite_manager,
+                    tile_registry,
+                    changes,
+                    room_position,
+                    grid_size,
+                );
+            }
         }
-        if matches!(self.mode, TilemapEditorMode::Tiles) && !self.is_mouse_over_ui(ctx, camera) {
+        if matches!(self.mode, TilemapEditorMode::Tiles)
+            && self.active_stroke.is_none()
+            && self.released_stroke_preview.is_none()
+            && !self.is_mouse_over_ui(ctx, camera)
+        {
             if let Some(tile_id) = self.selected_tile_def {
                 if let Some((sprite_id, source)) = resolve_brush_source(tile_registry, tile_id) {
                     if let Some((x, y)) = self
@@ -246,6 +293,7 @@ impl TileMapEditor {
                             sprite_id,
                             source,
                             Rect::new(tile_pos.x, tile_pos.y, grid_size, grid_size),
+                            0.55,
                         );
                     }
                 }
@@ -273,12 +321,45 @@ impl TileMapEditor {
         self.tool_state = TilemapToolState::default();
         self.initialized = false;
         self.selected_tile_def = None;
+        self.active_stroke = None;
+        self.released_stroke_preview = None;
         self.external_ui_blocked = false;
         self.ui_was_clicked = false;
         self.active_handle_index = None;
         self.resize_handles.clear();
         self.adjacent_exits.clear();
         self.sub_mode_rect = None;
+    }
+
+    fn draw_stroke_preview(
+        ctx: &mut WgpuContext,
+        sprite_manager: &mut SpriteManager,
+        tile_registry: &TileRegistry,
+        changes: &[TilePlacementChange],
+        room_position: Vec2,
+        grid_size: f32,
+    ) {
+        for change in changes {
+            let Some(placement) = change.after else {
+                continue;
+            };
+            let Some((sprite_id, source)) =
+                resolve_brush_source(tile_registry, placement.definition)
+            else {
+                continue;
+            };
+            let tile_position =
+                Vec2::new(placement.grid_x as f32 * grid_size, placement.grid_y as f32 * grid_size)
+                    + room_position;
+            draw_brush_preview(
+                ctx,
+                sprite_manager,
+                sprite_id,
+                source,
+                Rect::new(tile_position.x, tile_position.y, grid_size, grid_size),
+                1.0,
+            );
+        }
     }
 
     /// Handle resize handle drag operations.
@@ -378,7 +459,7 @@ impl TileMapEditor {
         }
     }
 
-    fn handle_tile_placement(
+    fn handle_tile_stroke(
         &mut self,
         ctx: &WgpuContext,
         camera: &Camera2D,
@@ -387,58 +468,89 @@ impl TileMapEditor {
         room_ctx: TilePlacementContext,
     ) {
         let mouse_over_ui = self.is_mouse_over_ui(ctx, camera);
-        let hover = self.get_hovered_tile(
-            ctx,
-            camera,
-            map,
-            room_ctx.room_position,
-            room_ctx.grid_size,
-        );
-        if mouse_over_ui || hover.is_none() {
-            return;
-        }
-
-        let (x, y) = match hover.and_then(|h| h.as_usize()) {
-            Some(coords) => coords,
-            None => return,
+        let hovered_cell = if mouse_over_ui {
+            None
+        } else {
+            self.get_hovered_tile(
+                ctx,
+                camera,
+                map,
+                room_ctx.room_position,
+                room_ctx.grid_size,
+            )
+            .and_then(|position| position.as_usize())
         };
+        let left_pressed = ctx.is_mouse_button_pressed(MouseButton::Left);
+        let left_down = ctx.is_mouse_button_down(MouseButton::Left);
+        let left_released = ctx.is_mouse_button_released(MouseButton::Left);
 
-        let existing = ecs.tile_placement_at(room_ctx.room_id, self.active_layer, x, y);
-
-        if ctx.is_mouse_button_down(MouseButton::Left) && ctx.is_key_down(KeyCode::LeftAlt) {
-            if existing.is_some() {
-                push_command(Box::new(SetTilePlacementsCmd::new(
-                    room_ctx.room_id,
-                    self.active_layer,
-                    vec![TilePlacementChange {
-                        cell: (x, y),
-                        before: existing,
-                        after: None,
-                    }],
-                )));
-            }
-            return;
-        }
-
-        let Some(def_id) = self.selected_tile_def else {
-            return;
-        };
-        if resolve_brush_source(room_ctx.tile_registry, def_id).is_none() {
-            return;
-        }
-
-        if ctx.is_mouse_button_down(MouseButton::Left)
-            && existing.is_none_or(|tile| tile.definition != def_id)
+        if self.active_stroke.is_none()
+            && can_start_tile_stroke(left_pressed, self.ui_was_clicked, mouse_over_ui)
+            && hovered_cell.is_some()
         {
-            push_command(Box::new(SetTilePlacementsCmd::new(
+            let tool = self.active_tool();
+            let brush = match tool {
+                TilemapTool::Paint => self.selected_tile_def.filter(|definition| {
+                    resolve_brush_source(room_ctx.tile_registry, *definition).is_some()
+                }),
+                TilemapTool::Erase | TilemapTool::Pick => None,
+            };
+            self.active_stroke = TileStrokeState::new(
                 room_ctx.room_id,
                 self.active_layer,
-                vec![TilePlacementChange {
-                    cell: (x, y),
-                    before: existing,
-                    after: Some(TilePlacement::new(def_id, x, y)),
-                }],
-            )));
+                tool,
+                brush,
+            );
+        }
+
+        if let Some(stroke) = self.active_stroke.as_mut() {
+            if left_pressed || left_down || left_released {
+                if let Some(cell) = hovered_cell {
+                    let room_id = stroke.room_id();
+                    let layer = stroke.layer();
+                    stroke.sample(cell, |(x, y)| {
+                        ecs.tile_placement_at(room_id, layer, x, y)
+                    });
+                } else {
+                    stroke.break_path();
+                }
+            }
+        }
+
+        if left_released {
+            self.finish_tile_stroke();
+        }
+    }
+
+    fn finish_tile_stroke(&mut self) {
+        let Some(stroke) = self.active_stroke.take() else {
+            return;
+        };
+        let is_paint = stroke.tool() == TilemapTool::Paint;
+        let (room_id, layer, changes) = stroke.finish();
+        if !changes.is_empty() {
+            if is_paint {
+                self.released_stroke_preview = Some(ReleasedTileStrokePreview {
+                    room_id,
+                    layer,
+                    changes: changes.clone(),
+                });
+            }
+            push_command(Box::new(SetTilePlacementsCmd::new(room_id, layer, changes)));
+        }
+    }
+
+    fn clear_released_stroke_preview(&mut self) {
+        self.released_stroke_preview = None;
+    }
+
+    fn cancel_stroke_if_room_changed(&mut self, room_id: RoomId) {
+        if self
+            .active_stroke
+            .as_ref()
+            .is_some_and(|stroke| stroke.room_id() != room_id)
+        {
+            self.active_stroke = None;
         }
     }
 
@@ -446,33 +558,32 @@ impl TileMapEditor {
         &mut self,
         ctx: &WgpuContext,
         camera: &Camera2D,
-        map: &TileMap,
-        exits: &mut Vec<Exit>,
-        room_position: Vec2,
+        room: &Room,
         grid_size: f32,
     ) {
         if self.is_mouse_over_ui(ctx, camera) {
             return;
         }
 
-        if let Some(tile_pos) = self.get_hovered_edge(ctx, camera, map, room_position, grid_size) {
-            let exit_direction = self.exit_direction_from_position(tile_pos, map);
-            let exit_vec = vec2(tile_pos.x() as f32, tile_pos.y() as f32);
+        let tool = self.active_tool();
+        if !should_edit_exit_with_left_press(
+            tool,
+            ctx.is_mouse_button_pressed(MouseButton::Left),
+        ) {
+            return;
+        }
 
-            if ctx.is_mouse_button_pressed(MouseButton::Left) {
-                upsert_exit(
-                    exits,
-                    Exit {
-                        position: exit_vec,
-                        direction: exit_direction,
-                        layer: self.active_layer,
-                        target_room_id: None,
-                    },
-                );
-            }
-
-            if ctx.is_mouse_button_pressed(MouseButton::Right) {
-                exits.retain(|exit| !(exit.position == exit_vec && exit.layer == self.active_layer));
+        let variant_index = room.current_variant_index();
+        let map = &room.variants[variant_index].tilemap;
+        if let Some(tile_pos) = self.get_hovered_edge(ctx, camera, map, room.position, grid_size) {
+            let target_exit = Exit {
+                position: vec2(tile_pos.x() as f32, tile_pos.y() as f32),
+                direction: self.exit_direction_from_position(tile_pos, map),
+                layer: self.active_layer,
+                target_room_id: None,
+            };
+            if let Some(after) = edit_room_exits(&room.exits, target_exit, tool) {
+                push_command(Box::new(SetRoomExitsCmd::new(room.id, after)));
             }
         }
     }
@@ -649,11 +760,6 @@ impl TileMapEditor {
         }
     }
 
-}
-
-fn upsert_exit(exits: &mut Vec<Exit>, new_exit: Exit) {
-    exits.retain(|exit| !(exit.position == new_exit.position && exit.layer == new_exit.layer));
-    exits.push(new_exit);
 }
 
 fn resize_result_message(result: ResizeResult) -> Option<&'static str> {

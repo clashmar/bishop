@@ -9,6 +9,7 @@ pub(super) use crate::commands::room::{
     SetBackLayerEnabledCmd,
     SetBackLayerZoneScopeCmd,
     SetRoomAmbientCmd,
+    SetRoomExitsCmd,
     RoomAmbientSettings,
     SetTilePlacementsCmd,
     TilePlacementChange,
@@ -36,6 +37,7 @@ mod ambient_cmd_tests;
 mod back_layer_cmd_tests;
 mod paste_cmd_tests;
 mod resize_tilemap_cmd_tests;
+mod room_exit_cmd_tests;
 mod tile_placement_cmd_tests;
 mod tile_stroke_cmd_tests;
 mod world_editor_room_cmd_tests;
