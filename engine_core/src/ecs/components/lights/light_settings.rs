@@ -28,9 +28,9 @@ impl LightingLayerScope {
 #[serde(rename_all = "snake_case")]
 pub enum LightStyle {
     /// Smoothly sample light falloff.
-    #[default]
     Smooth,
     /// Quantize light sampling to a pixel grid.
+    #[default]
     Pixel,
 }
 
@@ -156,13 +156,14 @@ mod tests {
     use bishop::prelude::vec3;
 
     #[test]
-    fn light_source_light_settings_default_to_white_smooth_owning_layer() {
+    fn light_source_light_settings_default_to_white_pixel_owning_layer() {
         let settings = LightSettings::default();
 
         assert_eq!(settings.color, vec3(1.0, 1.0, 1.0));
         assert_eq!(settings.intensity, 1.0);
         assert_eq!(settings.layer_scope, LightingLayerScope::OwningLayer);
-        assert_eq!(settings.style, LightStyle::Smooth);
+        assert_eq!(LightStyle::default(), LightStyle::Pixel);
+        assert_eq!(settings.style, LightStyle::Pixel);
         assert_eq!(settings.pixel_size, 1);
         assert!(settings.validate().is_ok());
     }
@@ -184,6 +185,22 @@ mod tests {
         assert_eq!(restored.layer_scope, settings.layer_scope);
         assert_eq!(restored.style, settings.style);
         assert_eq!(restored.pixel_size, settings.pixel_size);
+        Ok(())
+    }
+
+    #[test]
+    fn light_settings_deserializing_without_style_uses_pixel() -> Result<(), ron::Error> {
+        let settings: LightSettings = ron::from_str("(intensity: 2.0)")?;
+
+        assert_eq!(settings.style, LightStyle::Pixel);
+        Ok(())
+    }
+
+    #[test]
+    fn light_settings_deserializing_explicit_smooth_preserves_smooth() -> Result<(), ron::Error> {
+        let settings: LightSettings = ron::from_str("(style: smooth)")?;
+
+        assert_eq!(settings.style, LightStyle::Smooth);
         Ok(())
     }
 

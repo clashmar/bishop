@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(light.radius, 64.0);
         assert_eq!(light.attenuation, 1.0);
         assert_eq!(light.settings.layer_scope, LightingLayerScope::OwningLayer);
-        assert_eq!(light.settings.style, LightStyle::Smooth);
+        assert_eq!(light.settings.style, LightStyle::Pixel);
         assert_eq!(light.settings.intensity, 1.0);
         assert_eq!(light.shadow.softness, 0.0);
         assert!(light.validate().is_ok());

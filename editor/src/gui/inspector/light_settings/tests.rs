@@ -11,6 +11,11 @@ fn light_inspector_shared_settings_rows_include_pixel_size_only_for_pixel_style(
     let mut settings = LightSettings::default();
 
     controls.sync(&settings);
+    assert_eq!(settings.style, LightStyle::Pixel);
+    assert_eq!(controls.rows(), 5);
+
+    settings.style = LightStyle::Smooth;
+    controls.sync(&settings);
     assert_eq!(controls.rows(), 4);
 
     settings.style = LightStyle::Pixel;

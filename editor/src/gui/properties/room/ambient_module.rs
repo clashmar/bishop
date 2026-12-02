@@ -347,6 +347,7 @@ mod tests {
     fn ambient_body_layout_shows_directional_controls_only_when_enabled() {
         let module = RoomAmbientModule::default();
         let mut room = Room::default();
+        room.directional_light.settings.style = LightStyle::Smooth;
         module.sync_layout(&room);
         let disabled_height = module.body_layout().height();
 

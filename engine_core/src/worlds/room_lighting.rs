@@ -102,7 +102,7 @@ impl Display for RoomDirectionalLightValidationError {
 mod tests {
     use super::RoomDirectionalLight;
     use bishop::prelude::{vec2, Vec2};
-    use crate::ecs::components::LightingLayerScope;
+    use crate::ecs::components::{LightStyle, LightingLayerScope};
 
     #[test]
     fn disabled_room_directional_light_defaults_to_right_and_all_visible_layers() {
@@ -111,6 +111,7 @@ mod tests {
         assert!(!light.enabled);
         assert_eq!(light.direction, Vec2::X);
         assert_eq!(light.settings.layer_scope, LightingLayerScope::AllVisibleLayers);
+        assert_eq!(light.settings.style, LightStyle::Pixel);
         assert!(light.validate().is_ok());
     }
 

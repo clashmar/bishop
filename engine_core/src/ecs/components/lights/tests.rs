@@ -17,6 +17,7 @@ fn light_source_spot_light_defaults_validate_serialize_and_register() -> Result<
     assert_eq!(spot.inner_angle_degrees, 20.0);
     assert_eq!(spot.outer_angle_degrees, 40.0);
     assert_eq!(spot.shadow.softness, 0.0);
+    assert_eq!(spot.settings.style, LightStyle::Pixel);
     assert!(spot.validate().is_ok());
 
     spot.settings = LightSettings {
@@ -62,6 +63,7 @@ fn light_source_area_light_defaults_and_serializes_shape_and_shadow_settings() -
     assert_eq!(area.height, 16.0);
     assert_eq!(area.range, 64.0);
     assert_eq!(area.rotation_degrees, 0.0);
+    assert_eq!(area.settings.style, LightStyle::Pixel);
     assert!(area.validate().is_ok());
 
     area.width = 96.0;

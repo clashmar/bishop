@@ -96,7 +96,7 @@ mod tests {
         assert_eq!(glow.settings.intensity, 1.0);
         assert_eq!(glow.halo_spread, 16.0);
         assert_eq!(glow.settings.layer_scope, LightingLayerScope::OwningLayer);
-        assert_eq!(glow.settings.style, LightStyle::Smooth);
+        assert_eq!(glow.settings.style, LightStyle::Pixel);
         assert_eq!(glow.settings.pixel_size, 1);
     }
 
