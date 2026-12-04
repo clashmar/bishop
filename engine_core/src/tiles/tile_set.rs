@@ -1,5 +1,5 @@
 use crate::ecs::SpriteId;
-use crate::tiles::TileDefId;
+use crate::tiles::{TileDefId, TileSetSource};
 use bishop::prelude::Rect;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -59,6 +59,8 @@ pub struct TileSet {
     pub grid: TileGrid,
     /// Tile definitions in palette order.
     pub tile_ids: Vec<TileDefId>,
+    /// Source file and cell identities when this set was imported.
+    pub source: Option<TileSetSource>,
     regions: BTreeMap<TileDefId, TileRegion>,
 }
 
@@ -159,7 +161,7 @@ impl TileSet {
         regions: Vec<TileRegion>,
     ) -> Self {
         let regions = tile_ids.iter().copied().zip(regions).collect();
-        Self { id, name, sprite_id, grid, tile_ids, regions }
+        Self { id, name, sprite_id, grid, tile_ids, source: None, regions }
     }
 
     /// Returns the source rectangle for a tile entry in this set.
@@ -176,6 +178,7 @@ impl TileSet {
 #[cfg(test)]
 mod tests {
     use crate::ecs::SpriteId;
+    use crate::tiles::test_utils::two_column_grid_source;
     use crate::tiles::{TileGrid, TileRegion, TileRegistry};
 
     fn single_cell_grid() -> TileGrid {
@@ -347,6 +350,56 @@ mod tests {
 
         assert_eq!(next_set_id.0, set_id.0 + 1);
         assert!(next_set.tile_ids[0].0 > last_tile_id.0);
+    }
+
+    #[test]
+    fn tile_source_when_set_created_without_source_then_metadata_is_none() {
+        let mut registry = TileRegistry::default();
+        let Ok(set_id) = registry.create_grid_set("Ground".to_string(), SpriteId(7), single_cell_grid(), 8, 8) else {
+            panic!("grid set should be created");
+        };
+
+        let Some(set) = registry.get_set(set_id) else {
+            panic!("created set should be present");
+        };
+
+        assert!(set.source.is_none());
+    }
+
+    #[test]
+    fn tile_source_when_attached_to_set_then_path_grid_and_cell_identity_round_trip() {
+        let mut registry = TileRegistry::default();
+        let grid = single_cell_grid();
+        let Ok(set_id) = registry.create_grid_set("Ground".to_string(), SpriteId(7), grid, 16, 16) else {
+            panic!("grid set should be created");
+        };
+        let Some(set) = registry.get_set(set_id) else {
+            panic!("created set should be present");
+        };
+        let source = match two_column_grid_source(grid, &set.tile_ids) {
+            Ok(source) => source,
+            Err(error) => panic!("test source path should be valid: {error}"),
+        };
+        let Ok(previous) = registry.replace_set_source(set_id, Some(source.clone())) else {
+            panic!("tile set should exist when attaching source metadata");
+        };
+        assert!(previous.is_none());
+
+        let Ok(ron) = ron::to_string(&registry) else {
+            panic!("registry should serialize");
+        };
+        let Ok(mut loaded) = ron::from_str::<TileRegistry>(&ron) else {
+            panic!("registry should deserialize");
+        };
+        let Some(loaded_set) = loaded.get_set(set_id) else {
+            panic!("set should survive round-trip");
+        };
+
+        assert_eq!(loaded_set.source.as_ref(), Some(&source));
+        let Ok(previous) = loaded.replace_set_source(set_id, None) else {
+            panic!("tile set should exist when clearing source metadata");
+        };
+        assert_eq!(previous, Some(source));
     }
 
     #[test]

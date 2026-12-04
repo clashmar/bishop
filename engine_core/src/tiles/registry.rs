@@ -1,5 +1,5 @@
 use crate::ecs::SpriteId;
-use crate::tiles::{TileDef, TileDefId, TileGrid, TileGridError, TileSet, TileSetId};
+use crate::tiles::{TileDef, TileDefId, TileGrid, TileGridError, TileSet, TileSetId, TileSetSource};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -58,6 +58,17 @@ impl TileRegistry {
     /// Returns the tile set for `id`.
     pub fn get_set(&self, id: TileSetId) -> Option<&TileSet> {
         self.sets.get(&id)
+    }
+
+    /// Replaces a set's source metadata and returns its previous value.
+    /// Returns the set ID when no set with that ID exists.
+    pub fn replace_set_source(
+        &mut self,
+        id: TileSetId,
+        source: Option<TileSetSource>,
+    ) -> Result<Option<TileSetSource>, TileSetId> {
+        let set = self.sets.get_mut(&id).ok_or(id)?;
+        Ok(std::mem::replace(&mut set.source, source))
     }
 
     /// Returns the set that owns `tile_id`.
