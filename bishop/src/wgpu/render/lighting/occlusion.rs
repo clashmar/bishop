@@ -13,6 +13,7 @@ struct OcclusionUniforms {
     direction_angles: [f32; 4],
     occluder_bounds: [f32; 4],
     pixel_grid_padding: [f32; 4],
+    shadow_fade: [f32; 4],
     resolution: [f32; 4],
 }
 
@@ -49,6 +50,7 @@ impl OcclusionMaskRenderer {
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) {
         let mut uniforms = OcclusionUniforms {
             source: [0.0; 4],
@@ -58,6 +60,7 @@ impl OcclusionMaskRenderer {
                 .map(|bounds| [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()])
                 .unwrap_or([0.0; 4]),
             pixel_grid_padding: [pixel_grid_cull_padding.max(0.0), 0.0, 0.0, 0.0],
+            shadow_fade: [shadow_fade_strength.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
             resolution: [destination.width() as f32, destination.height() as f32, 0.0, 0.0],
         };
         match geometry {

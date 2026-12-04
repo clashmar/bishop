@@ -50,11 +50,12 @@ fn prepare_routed_lights_normalizes_common_settings_and_rejects_invalid_geometry
         None,
     );
     let camera = Camera2D::new(Vec2::ZERO, vec2(0.25, 0.25));
+    let scale = target_pixels_per_world_unit(&camera, 128.0, 128.0);
     let routed = prepare_routed_lights(
         &camera,
         128.0,
         128.0,
-        target_pixels_per_world_unit(&camera, 128.0, 128.0),
+        scale,
         camera.world_to_screen(Vec2::ZERO, 128.0, 128.0),
         world.get_room(room_id).unwrap(),
         &[RoomLayer::Front],
@@ -68,7 +69,7 @@ fn prepare_routed_lights_normalizes_common_settings_and_rejects_invalid_geometry
 }
 
 #[test]
-fn prepare_routed_lights_scales_shadow_softness_to_target_pixels() {
+fn prepare_routed_lights_scales_shadow_softness_and_preserves_fade_strength() {
     let room_id = RoomId(1);
     let world = World::from_rooms(
         WorldId(0),
@@ -80,7 +81,11 @@ fn prepare_routed_lights_scales_shadow_softness_to_target_pixels() {
     ecs.create_entity()
         .with(Transform::default())
         .with(PointLight {
-            shadow: ShadowSettings { softness: 4.0 },
+            shadow: ShadowSettings {
+                softness: 4.0,
+                strength: 0.35,
+                fade_strength: 0.35,
+            },
             ..Default::default()
         })
         .with_current_room_layer(room_id, RoomLayer::Front)
@@ -109,7 +114,10 @@ fn prepare_routed_lights_scales_shadow_softness_to_target_pixels() {
 
     assert_eq!(routed.len(), 1);
     assert_eq!(routed[0].shadow.softness, 4.0);
+    assert_eq!(routed[0].shadow.strength, 0.35);
+    assert_eq!(routed[0].shadow.fade_strength, 0.35);
     assert_eq!(routed[0].shadow_softness_pixels, 4.0 * scale);
+    assert_eq!(routed[0].shadow_fade_strength, 0.35);
 }
 
 #[test]
@@ -124,6 +132,7 @@ fn prepare_routed_lights_adds_enabled_room_directional_to_all_visible_layers() {
     let room = world.get_room_mut(room_id).unwrap();
     room.directional_light.enabled = true;
     room.directional_light.direction = Vec2::Y;
+    room.directional_light.shadow.fade_strength = 0.75;
     let room_entity = room.singleton;
     let mut ecs = Ecs::default();
     ecs.create_entity()
@@ -140,11 +149,12 @@ fn prepare_routed_lights_adds_enabled_room_directional_to_all_visible_layers() {
         None,
     );
     let camera = Camera2D::new(Vec2::ZERO, vec2(0.25, 0.25));
+    let scale = target_pixels_per_world_unit(&camera, 128.0, 128.0);
     let routed = prepare_routed_lights(
         &camera,
         128.0,
         128.0,
-        target_pixels_per_world_unit(&camera, 128.0, 128.0),
+        scale,
         camera.world_to_screen(Vec2::ZERO, 128.0, 128.0),
         world.get_room(room_id).unwrap(),
         &[RoomLayer::Back, RoomLayer::Front],
@@ -154,6 +164,7 @@ fn prepare_routed_lights_adds_enabled_room_directional_to_all_visible_layers() {
     assert_eq!(routed.len(), 1);
     assert_eq!(routed[0].entity, room_entity);
     assert_eq!(routed[0].settings.layer_scope, crate::ecs::LightingLayerScope::AllVisibleLayers);
+    assert_eq!(routed[0].shadow_fade_strength, 0.75);
     assert!(matches!(routed[0].kind, crate::rendering::room_layer_rendering::RoutedLightKind::Directional { .. }));
 }
 

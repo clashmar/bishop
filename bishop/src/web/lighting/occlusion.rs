@@ -17,6 +17,7 @@ uniform vec4 u_shape;
 uniform vec4 u_direction_angles;
 uniform vec4 u_occluder_bounds;
 uniform float u_pixel_grid_padding;
+uniform float u_shadow_fade_strength;
 out vec4 out_color;
 vec2 screen_to_uv(vec2 position) {
     return vec2(position.x / u_resolution.x, 1.0 - position.y / u_resolution.y);
@@ -60,6 +61,28 @@ bool segment_intersects_occluder_bounds(vec2 start_position, vec2 end_position) 
     }
     return entry <= exit;
 }
+float distance_to_target_edge(vec2 position, vec2 direction) {
+    float edge_distance = u_resolution.x + u_resolution.y;
+    if (direction.x > 0.0001) {
+        edge_distance = min(edge_distance, (u_resolution.x - position.x) / direction.x);
+    } else if (direction.x < -0.0001) {
+        edge_distance = min(edge_distance, -position.x / direction.x);
+    }
+    if (direction.y > 0.0001) {
+        edge_distance = min(edge_distance, (u_resolution.y - position.y) / direction.y);
+    } else if (direction.y < -0.0001) {
+        edge_distance = min(edge_distance, -position.y / direction.y);
+    }
+    return max(edge_distance, 0.0);
+}
+float shadow_visibility_from_blocker_distance(float blocker_distance, float shadow_reach) {
+    float fade_strength = clamp(u_shadow_fade_strength, 0.0, 1.0);
+    if (fade_strength <= 0.0) {
+        return 0.0;
+    }
+    float distance_fraction = clamp(blocker_distance / max(shadow_reach, 1.0), 0.0, 1.0);
+    return distance_fraction * fade_strength;
+}
 float visible_to_source(vec2 sample_position, vec2 source_position, float max_distance) {
     vec2 ray = sample_position - source_position;
     float distance_to_light = length(ray);
@@ -73,10 +96,16 @@ float visible_to_source(vec2 sample_position, vec2 source_position, float max_di
         return 1.0;
     }
     float step_count = ceil(distance_to_light);
-    for (float step_index = 1.0; step_index < step_count; step_index += 1.0) {
+    vec2 shadow_direction = normalize(ray);
+    for (float step_index = step_count - 1.0; step_index >= 1.0; step_index -= 1.0) {
         vec2 ray_position = source_position + ray * (step_index / step_count);
         if (occluder_alpha(ray_position) >= 0.5) {
-            return 0.0;
+            float blocker_distance = distance_to_light * (1.0 - step_index / step_count);
+            float shadow_reach = min(
+                max_distance - distance(source_position, ray_position),
+                distance_to_target_edge(ray_position, shadow_direction)
+            );
+            return shadow_visibility_from_blocker_distance(blocker_distance, shadow_reach);
         }
     }
     return 1.0;
@@ -86,27 +115,22 @@ float visible_to_directional(vec2 sample_position, vec2 direction) {
         return 1.0;
     }
     vec2 ray = -normalize(direction);
-    float distance_to_edge = u_resolution.x + u_resolution.y;
-    if (abs(ray.x) > 0.0001) {
-        float edge_x = ray.x < 0.0 ? 0.0 : u_resolution.x;
-        distance_to_edge = min(distance_to_edge, max((edge_x - sample_position.x) / ray.x, 0.0));
-    }
-    if (abs(ray.y) > 0.0001) {
-        float edge_y = ray.y < 0.0 ? 0.0 : u_resolution.y;
-        distance_to_edge = min(distance_to_edge, max((edge_y - sample_position.y) / ray.y, 0.0));
-    }
+    float distance_to_edge = distance_to_target_edge(sample_position, ray);
     vec2 edge_position = sample_position + ray * distance_to_edge;
     if (!segment_intersects_occluder_bounds(sample_position, edge_position)) {
         return 1.0;
     }
     float step_count = ceil(distance_to_edge);
     for (float step_index = 1.0; step_index < step_count; step_index += 1.0) {
-        if (occluder_alpha(sample_position + ray * step_index) >= 0.5) {
-            return 0.0;
+        vec2 blocker_position = sample_position + ray * step_index;
+        if (occluder_alpha(blocker_position) >= 0.5) {
+            float shadow_reach = distance_to_target_edge(blocker_position, -ray);
+            return shadow_visibility_from_blocker_distance(step_index, shadow_reach);
         }
     }
     return 1.0;
 }
+
 vec2 area_sample_position(int index) {
     const vec2 sample_offsets[4] = vec2[4](
         vec2(-0.25, -0.25),
@@ -202,6 +226,7 @@ pub(super) struct OcclusionMaskRenderer {
     direction_angles: glow::UniformLocation,
     occluder_bounds: glow::UniformLocation,
     pixel_grid_padding: glow::UniformLocation,
+    shadow_fade_strength: glow::UniformLocation,
 }
 
 impl OcclusionMaskRenderer {
@@ -218,6 +243,7 @@ impl OcclusionMaskRenderer {
                 gl.get_uniform_location(program, "u_direction_angles"),
                 gl.get_uniform_location(program, "u_occluder_bounds"),
                 gl.get_uniform_location(program, "u_pixel_grid_padding"),
+                gl.get_uniform_location(program, "u_shadow_fade_strength"),
             )
         };
         let (
@@ -228,6 +254,7 @@ impl OcclusionMaskRenderer {
             Some(direction_angles),
             Some(occluder_bounds),
             Some(pixel_grid_padding),
+            Some(shadow_fade_strength),
         ) = locations else {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 occlusion shader is missing required uniforms".to_owned());
@@ -242,6 +269,7 @@ impl OcclusionMaskRenderer {
             direction_angles,
             occluder_bounds,
             pixel_grid_padding,
+            shadow_fade_strength,
         })
     }
 
@@ -253,6 +281,7 @@ impl OcclusionMaskRenderer {
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) -> Result<(), String> {
         let (source, shape, direction_angles) = match geometry {
             LightPassGeometry::Point { center, radius, .. } => (
@@ -329,6 +358,10 @@ impl OcclusionMaskRenderer {
                 gl.uniform_1_f32(
                     Some(&self.pixel_grid_padding),
                     pixel_grid_cull_padding.max(0.0),
+                );
+                gl.uniform_1_f32(
+                    Some(&self.shadow_fade_strength),
+                    shadow_fade_strength.clamp(0.0, 1.0),
                 );
             },
         )

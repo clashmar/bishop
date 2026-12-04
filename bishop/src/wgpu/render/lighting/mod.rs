@@ -320,6 +320,7 @@ impl LightingRenderer {
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) {
         self.occlusion.render(
             device,
@@ -331,6 +332,7 @@ impl LightingRenderer {
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
+            shadow_fade_strength,
         );
     }
 

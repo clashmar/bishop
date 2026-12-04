@@ -253,7 +253,10 @@ mod tests {
                     intensity: 3.0,
                     ..Default::default()
                 },
-                shadow: engine_core::ecs::ShadowSettings { softness: 2.0 },
+                shadow: engine_core::ecs::ShadowSettings {
+                    softness: 2.0,
+                    ..engine_core::ecs::ShadowSettings::default()
+                },
             },
             ..room.clone()
         };

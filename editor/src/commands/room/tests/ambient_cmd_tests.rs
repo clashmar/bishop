@@ -40,7 +40,10 @@ fn set_room_ambient_cmd_updates_all_settings_and_supports_undo_redo() {
                 intensity: 3.0,
                 ..Default::default()
             },
-            shadow: engine_core::ecs::ShadowSettings { softness: 2.0 },
+            shadow: engine_core::ecs::ShadowSettings {
+                softness: 2.0,
+                ..engine_core::ecs::ShadowSettings::default()
+            },
         },
     };
 

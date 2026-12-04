@@ -141,7 +141,10 @@ mod tests {
                 style: LightStyle::Pixel,
                 pixel_size: 4,
             },
-            shadow: ShadowSettings { softness: 2.25 },
+            shadow: ShadowSettings {
+                softness: 2.25,
+                ..ShadowSettings::default()
+            },
             radius: 120.0,
             attenuation: 2.5,
         };

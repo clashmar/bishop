@@ -15,6 +15,7 @@ uniform vec2 u_direction;
 uniform float u_range;
 uniform float u_attenuation;
 uniform float u_shadow_softness;
+uniform float u_shadow_strength;
 uniform float u_inner_angle;
 uniform float u_outer_angle;
 out vec4 out_color;
@@ -55,6 +56,7 @@ void main() {
         v_uv,
         u_has_visibility_mask,
         u_shadow_softness,
+        u_shadow_strength,
         u_resolution
     );
     vec3 direct_radiance = u_color * max(u_intensity, 0.0) * radial_falloff * cone * visibility;

@@ -28,6 +28,7 @@ pub(super) fn render(
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
         shadow_softness: 0.0,
+        shadow_strength: 1.0,
     };
     let area_illumination = context.create_drawable_render_target(120, 32);
     let area_output = context.create_drawable_render_target(120, 32);
@@ -99,6 +100,7 @@ pub(super) fn render(
         &area_visibility,
         area_shadow_geometry,
         Some(Rect::new(43.0, 12.0, 10.0, 5.0)),
+        0.0,
         0.0,
     )?;
     context.apply_light_pass(

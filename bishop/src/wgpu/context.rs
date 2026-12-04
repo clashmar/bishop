@@ -817,6 +817,7 @@ impl WgpuContext {
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) -> Result<(), String> {
         validate_visibility_mask_targets(occluders, destination)?;
         self.flush_if_needed();
@@ -833,6 +834,7 @@ impl WgpuContext {
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
+            shadow_fade_strength,
         );
         self.graphics.queue.submit(std::iter::once(encoder.finish()));
         Ok(())

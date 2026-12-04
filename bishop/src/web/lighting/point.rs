@@ -11,6 +11,7 @@ uniform float u_intensity;
 uniform float u_radius;
 uniform float u_attenuation;
 uniform float u_shadow_softness;
+uniform float u_shadow_strength;
 uniform float u_pixel_size;
 uniform bool u_pixelated;
 uniform vec2 u_pixel_grid_origin;
@@ -51,6 +52,7 @@ void main() {
         v_uv,
         u_has_visibility_mask,
         u_shadow_softness,
+        u_shadow_strength,
         u_resolution
     );
     out_color = vec4(encode_radiance(decode_radiance(accumulated.rgb) + direct_radiance), accumulated.a);

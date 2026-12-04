@@ -64,10 +64,11 @@ pub(super) fn prepare_routed_lights(
                     ),
                     pixel_grid_origin: [pixel_grid_origin.x, pixel_grid_origin.y],
                     shadow,
-                    shadow_softness_pixels: shadow_softness_in_target(
+                    shadow_softness_pixels: world_distance_in_target(
                         shadow.softness,
                         world_to_target_scale,
                     ),
+                    shadow_fade_strength: shadow.fade_strength,
                     kind,
                 });
             }
@@ -225,10 +226,11 @@ fn route_room_directional_light(
         pixel_size: light_pixel_size_in_target(settings.pixel_size, world_to_target_scale),
         pixel_grid_origin: [pixel_grid_origin.x, pixel_grid_origin.y],
         shadow: light.shadow,
-        shadow_softness_pixels: shadow_softness_in_target(
+        shadow_softness_pixels: world_distance_in_target(
             light.shadow.softness,
             world_to_target_scale,
         ),
+        shadow_fade_strength: light.shadow.fade_strength,
         kind: RoutedLightKind::Directional { direction },
     })
 }
@@ -255,12 +257,12 @@ fn finite_nonnegative(value: f32, fallback: f32) -> f32 {
     }
 }
 
-fn shadow_softness_in_target(softness: f32, world_to_target_scale: f32) -> f32 {
-    let softness = finite_nonnegative(softness, 0.0);
+fn world_distance_in_target(distance: f32, world_to_target_scale: f32) -> f32 {
+    let distance = finite_nonnegative(distance, 0.0);
     let scale = finite_nonnegative(world_to_target_scale, 0.0);
-    let target_softness = softness * scale;
-    if target_softness.is_finite() {
-        target_softness
+    let target_distance = distance * scale;
+    if target_distance.is_finite() {
+        target_distance
     } else {
         f32::MAX
     }
@@ -303,6 +305,7 @@ where
                 contribution,
                 geometry,
                 pixel_grid_cull_padding(params),
+                light.shadow_fade_strength,
                 |ctx| {
                     draw_occluders(ctx, &occlusion_set.occluders, geometry)
                 },
@@ -432,6 +435,7 @@ fn light_pass_params(light: RoutedLight) -> LightPassParams {
         pixel_size: light.pixel_size,
         pixel_grid_origin: light.pixel_grid_origin,
         shadow_softness: light.shadow_softness_pixels,
+        shadow_strength: light.shadow.strength,
     }
 }
 
@@ -455,6 +459,7 @@ mod tests {
             pixel_size: 8.0,
             pixel_grid_origin: [0.0, 0.0],
             shadow_softness: 4.0,
+            shadow_strength: 1.0,
         };
 
         assert_eq!(

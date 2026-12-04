@@ -290,6 +290,7 @@ impl RenderOps for WebContext {
         geometry: LightPassGeometry,
         occluder_bounds: Option<crate::Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) -> Result<(), String> {
         WebContext::apply_light_visibility_mask(
             self,
@@ -298,6 +299,7 @@ impl RenderOps for WebContext {
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
+            shadow_fade_strength,
         )
     }
 

@@ -1,7 +1,9 @@
 use super::super::fullscreen_quad::FullscreenQuadRenderer;
 use super::super::render_target::BishopRenderTarget;
 use super::{PassPipeline, SOFT_SHADOW_VISIBILITY};
-use crate::material::{LightPassGeometry, LightPassParams};
+use crate::material::{
+    LightPassGeometry, LightPassParams, SHADOW_STRENGTH_MAX, SHADOW_STRENGTH_MIN,
+};
 use bytemuck::{Pod, Zeroable};
 
 #[repr(C)]
@@ -80,7 +82,12 @@ impl SpotLightPass {
             ],
             resolution: [destination.width() as f32, destination.height() as f32, 0.0, 0.0],
             pixel_grid_origin: [params.pixel_grid_origin[0], params.pixel_grid_origin[1], 0.0, 0.0],
-            shadow: [params.shadow_softness.max(0.0), 0.0, 0.0, 0.0],
+            shadow: [
+                params.shadow_softness.max(0.0),
+                params.shadow_strength.clamp(SHADOW_STRENGTH_MIN, SHADOW_STRENGTH_MAX),
+                0.0,
+                0.0,
+            ],
         };
         queue.write_buffer(&self.pipeline.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
         self.pipeline.draw(

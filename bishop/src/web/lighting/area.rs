@@ -16,6 +16,7 @@ uniform float u_rotation;
 uniform float u_range;
 uniform float u_attenuation;
 uniform float u_shadow_softness;
+uniform float u_shadow_strength;
 out vec4 out_color;
 vec3 decode_radiance(vec3 encoded) {
     vec3 bounded = min(encoded, vec3(0.999));
@@ -59,6 +60,7 @@ void main() {
         v_uv,
         u_has_visibility_mask,
         u_shadow_softness,
+        u_shadow_strength,
         u_resolution
     );
     vec3 direct_radiance = u_color * max(u_intensity, 0.0) * falloff * visibility;

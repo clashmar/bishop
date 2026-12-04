@@ -70,6 +70,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         in.uv,
         params.settings.w > 0.5,
         params.shadow.x,
+        params.shadow.y,
         params.resolution.xy,
     );
     let direct_radiance = params.color_intensity.rgb

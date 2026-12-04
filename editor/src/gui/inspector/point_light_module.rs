@@ -4,9 +4,8 @@ use bishop::prelude::{Rect, WgpuContext};
 use crate::gui::field_layout::{
     BOTTOM_GUTTER, FIELD_GAP, FIELD_HEIGHT, TOP_PADDING, draw_float_slider, draw_label,
 };
-use crate::gui::inspector::light_settings::{
-    LightSettingsControls, ShadowSettingsControls,
-};
+use crate::gui::inspector::light_settings::LightSettingsControls;
+use crate::gui::inspector::shadow_settings::ShadowSettingsSection;
 use engine_core::ecs::{
     components::PointLight,
     inspector::{
@@ -33,7 +32,7 @@ pub struct PointLightModule {
     radius_slider_id: WidgetId,
     attenuation_id: WidgetId,
     attenuation_slider_id: WidgetId,
-    shadow_controls: ShadowSettingsControls,
+    shadow_section: ShadowSettingsSection,
     was_editing: Cell<bool>,
 }
 
@@ -65,7 +64,7 @@ impl InspectorModule for PointLightModule {
     fn body_layout(&self) -> InspectorBodyLayout {
         InspectorBodyLayout::new()
             .top_padding(TOP_PADDING)
-            .rows(self.settings_controls.rows() + 2 + self.shadow_controls.rows(), FIELD_GAP)
+            .rows(self.settings_controls.rows() + 2 + self.shadow_section.rows(), FIELD_GAP)
             .bottom_gutter(BOTTOM_GUTTER)
     }
 
@@ -127,7 +126,7 @@ impl InspectorModule for PointLightModule {
         y += FIELD_HEIGHT + FIELD_GAP;
 
         if self
-            .shadow_controls
+            .shadow_section
             .draw(ctx, blocked, rect, y, &mut light.shadow)
         {
             self.was_editing.set(true);

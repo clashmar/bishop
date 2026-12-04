@@ -223,15 +223,17 @@ fn soft_shadow_shaders_preserve_occluders_while_filtering_edges() {
     let wgsl_filter = backend_source("wgpu/render/shaders/soft_shadow_visibility.wgsl");
     let webgl_filter = backend_source("web/lighting/soft_shadow_visibility.glsl");
     assert!(wgsl_filter.contains("fn filtered_visibility("));
-    assert!(wgsl_filter.contains("SOFT_SHADOW_DISK: array<vec2<f32>, 24>"));
-    assert!(wgsl_filter.contains("shadow_softness <= 0.0 || center.r >= 0.5"));
+    assert!(wgsl_filter.contains("SOFT_SHADOW_DISK: array<vec2<f32>, 48>"));
+    assert!(wgsl_filter.contains("center.r >= 0.5"));
+    assert!(wgsl_filter.contains("center_visibility >= 1.0"));
     assert!(wgsl_filter.contains("if sample.r < 0.5"));
-    assert!(wgsl_filter.contains("i < 24u"));
+    assert!(wgsl_filter.contains("i < 48u"));
     assert!(webgl_filter.contains("float filtered_visibility("));
-    assert!(webgl_filter.contains("const vec2 SOFT_SHADOW_DISK[24]"));
-    assert!(webgl_filter.contains("shadow_softness <= 0.0 || center.r >= 0.5"));
+    assert!(webgl_filter.contains("const vec2 SOFT_SHADOW_DISK[48]"));
+    assert!(webgl_filter.contains("center.r >= 0.5"));
+    assert!(webgl_filter.contains("center_visibility >= 1.0"));
     assert!(webgl_filter.contains("if (visibility_sample.r < 0.5)"));
-    assert!(webgl_filter.contains("i < 24"));
+    assert!(webgl_filter.contains("i < 48"));
     let webgl_program = backend_source("web/lighting/program.rs");
     assert!(webgl_program.contains("add_shared_visibility_shader(fragment_source, kind)?"));
     assert!(webgl_program.contains("include_str!(\"soft_shadow_visibility.glsl\")"));
@@ -263,6 +265,90 @@ fn soft_shadow_shaders_preserve_occluders_while_filtering_edges() {
         "if (distance_to_source > u_range)",
         "float visibility = filtered_visibility(",
     ));
+}
+
+#[test]
+fn soft_shadow_shaders_apply_strength_and_use_a_dense_bounded_filter() {
+    let wgsl = backend_source("wgpu/render/shaders/soft_shadow_visibility.wgsl");
+    let webgl = backend_source("web/lighting/soft_shadow_visibility.glsl");
+
+    assert!(wgsl.contains("SOFT_SHADOW_DISK: array<vec2<f32>, 48>"));
+    assert!(wgsl.contains("i < 48u"));
+    assert!(wgsl.contains("mix(1.0, filtered, shadow_strength)"));
+    assert!(wgsl.contains("shadow_strength: f32"));
+    assert!(webgl.contains("const vec2 SOFT_SHADOW_DISK[48]"));
+    assert!(webgl.contains("i < 48"));
+    assert!(webgl.contains("mix(1.0, filtered, shadow_strength)"));
+    assert!(webgl.contains("float shadow_strength"));
+    assert!(wgsl.contains("center.r >= 0.5"));
+    assert!(webgl.contains("center.r >= 0.5"));
+    assert!(wgsl.contains("center_visibility >= 1.0"));
+    assert!(webgl.contains("center_visibility >= 1.0"));
+}
+
+#[test]
+fn visibility_shaders_apply_linear_fade_strength_over_the_shadow_reach() {
+    let wgsl = backend_source("wgpu/render/shaders/occlusion.wgsl");
+    let webgl = backend_source("web/lighting/occlusion.rs");
+
+    assert!(wgsl.contains("fn shadow_visibility_from_blocker_distance("));
+    assert!(wgsl.contains("shadow_reach: f32,"));
+    assert!(wgsl.contains("fn distance_to_target_edge("));
+    assert!(wgsl.contains("let fade_strength = clamp(params.shadow_fade.x, 0.0, 1.0);"));
+    assert!(wgsl.contains("if fade_strength <= 0.0"));
+    assert!(wgsl.contains("let distance_fraction = clamp(blocker_distance / max(shadow_reach, 1.0), 0.0, 1.0);"));
+    assert!(wgsl.contains("return distance_fraction * fade_strength;"));
+    assert!(wgsl.contains("var step_index = step_count - 1.0"));
+    assert!(wgsl.contains("distance_to_source * (1.0 - step_index / step_count)"));
+    assert!(wgsl.contains("let shadow_direction = normalize(ray);"));
+    assert!(wgsl.contains("max_distance - distance(source_position, ray_position),"));
+    assert!(wgsl.contains("distance_to_target_edge(ray_position, shadow_direction),"));
+    assert!(wgsl.contains("shadow_visibility_from_blocker_distance(blocker_distance, shadow_reach)"));
+    assert!(wgsl.contains("let shadow_reach = distance_to_target_edge(blocker_position, -ray);"));
+    assert!(wgsl.contains("shadow_visibility_from_blocker_distance(step_index, shadow_reach)"));
+    assert!(webgl.contains("float distance_to_target_edge(vec2 position, vec2 direction)"));
+    assert!(webgl.contains("float shadow_visibility_from_blocker_distance(float blocker_distance, float shadow_reach)"));
+    assert!(webgl.contains("float fade_strength = clamp(u_shadow_fade_strength, 0.0, 1.0);"));
+    assert!(webgl.contains("if (fade_strength <= 0.0)"));
+    assert!(webgl.contains("clamp(blocker_distance / max(shadow_reach, 1.0), 0.0, 1.0)"));
+    assert!(webgl.contains("distance_fraction * fade_strength"));
+    assert!(webgl.contains("step_count - 1.0; step_index >= 1.0"));
+    assert!(webgl.contains("distance_to_light * (1.0 - step_index / step_count)"));
+    assert!(webgl.contains("vec2 shadow_direction = normalize(ray);"));
+    assert!(webgl.contains("max_distance - distance(source_position, ray_position),"));
+    assert!(webgl.contains("distance_to_target_edge(ray_position, shadow_direction)"));
+    assert!(webgl.contains("shadow_visibility_from_blocker_distance(blocker_distance, shadow_reach)"));
+    assert!(webgl.contains("float shadow_reach = distance_to_target_edge(blocker_position, -ray);"));
+    assert!(webgl.contains("shadow_visibility_from_blocker_distance(step_index, shadow_reach)"));
+    assert!(wgsl.contains("(visibility_0 + visibility_1 + visibility_2 + visibility_3) * 0.25"));
+    assert!(webgl.contains("(visibility_0 + visibility_1 + visibility_2 + visibility_3) * 0.25"));
+}
+
+#[test]
+fn every_direct_light_backend_receives_per_light_shadow_strength() {
+    for (wgsl_path, webgl_path) in [
+        ("wgpu/render/shaders/point_light.wgsl", "web/lighting/point.rs"),
+        ("wgpu/render/shaders/spot_light.wgsl", "web/lighting/spot.rs"),
+        ("wgpu/render/shaders/directional_light.wgsl", "web/lighting/directional.rs"),
+        ("wgpu/render/shaders/area_light.wgsl", "web/lighting/area.rs"),
+    ] {
+        let wgsl = backend_source(wgsl_path);
+        let webgl = backend_source(webgl_path);
+
+        assert!(wgsl.contains("params.shadow.y"), "{wgsl_path}");
+        assert!(webgl.contains("u_shadow_strength"), "{webgl_path}");
+    }
+    for path in [
+        "wgpu/render/lighting/point.rs",
+        "wgpu/render/lighting/spot.rs",
+        "wgpu/render/lighting/directional.rs",
+        "wgpu/render/lighting/area.rs",
+    ] {
+        assert!(
+            backend_source(path).contains("params.shadow_strength.clamp(SHADOW_STRENGTH_MIN, SHADOW_STRENGTH_MAX)"),
+            "{path}",
+        );
+    }
 }
 
 #[test]

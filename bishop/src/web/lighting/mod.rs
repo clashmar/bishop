@@ -5,7 +5,10 @@ use std::rc::Rc;
 
 use super::gl_context::{GlContext, WebContext};
 use super::target::WebRenderTarget;
-use crate::material::{AmbientPassParams, LightPassGeometry, LightPassParams};
+use crate::material::{
+    AmbientPassParams, LightPassGeometry, LightPassParams, SHADOW_STRENGTH_MAX,
+    SHADOW_STRENGTH_MIN,
+};
 
 mod area;
 mod directional;
@@ -164,6 +167,7 @@ impl WebLightingRenderer {
         geometry: LightPassGeometry,
         occluder_bounds: Option<crate::Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) -> Result<(), String> {
         self.occlusion.render(
             self,
@@ -172,6 +176,7 @@ impl WebLightingRenderer {
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
+            shadow_fade_strength,
         )
     }
 
@@ -200,6 +205,10 @@ impl WebLightingRenderer {
             gl.uniform_1_f32(uniforms.intensity.as_ref(), params.intensity.max(0.0));
             gl.uniform_1_i32(uniforms.has_visibility_mask.as_ref(), i32::from(visibility_mask.is_some()));
             gl.uniform_1_f32(uniforms.shadow_softness.as_ref(), params.shadow_softness.max(0.0));
+            gl.uniform_1_f32(
+                uniforms.shadow_strength.as_ref(),
+                params.shadow_strength.clamp(SHADOW_STRENGTH_MIN, SHADOW_STRENGTH_MAX),
+            );
             match params.geometry {
                 LightPassGeometry::Point { center, radius, attenuation } => {
                     gl.uniform_2_f32(uniforms.center.as_ref(), center[0], center[1]);
@@ -505,6 +514,7 @@ impl WebContext {
         geometry: LightPassGeometry,
         occluder_bounds: Option<crate::Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) -> Result<(), String> {
         if self.renderer.active_target.is_some() {
             return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
@@ -515,6 +525,7 @@ impl WebContext {
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
+            shadow_fade_strength,
         )
     }
 

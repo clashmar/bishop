@@ -5,9 +5,8 @@ use crate::gui::field_layout::{
     BOTTOM_GUTTER, FIELD_GAP, FIELD_HEIGHT, TOP_PADDING, draw_float_slider,
     draw_label, draw_vector2_input,
 };
-use crate::gui::inspector::light_settings::{
-    LightSettingsControls, ShadowSettingsControls,
-};
+use crate::gui::inspector::light_settings::LightSettingsControls;
+use crate::gui::inspector::shadow_settings::ShadowSettingsSection;
 use engine_core::ecs::{
     components::SpotLight,
     inspector::{
@@ -39,7 +38,7 @@ pub struct SpotLightModule {
     inner_angle_slider_id: WidgetId,
     outer_angle_id: WidgetId,
     outer_angle_slider_id: WidgetId,
-    shadow_controls: ShadowSettingsControls,
+    shadow_section: ShadowSettingsSection,
     was_editing: Cell<bool>,
 }
 
@@ -71,7 +70,7 @@ impl InspectorModule for SpotLightModule {
     fn body_layout(&self) -> InspectorBodyLayout {
         InspectorBodyLayout::new()
             .top_padding(TOP_PADDING)
-            .rows(self.settings_controls.rows() + 6 + self.shadow_controls.rows(), FIELD_GAP)
+            .rows(self.settings_controls.rows() + 6 + self.shadow_section.rows(), FIELD_GAP)
             .bottom_gutter(BOTTOM_GUTTER)
     }
 
@@ -200,7 +199,7 @@ impl InspectorModule for SpotLightModule {
         y += FIELD_HEIGHT + FIELD_GAP;
 
         if self
-            .shadow_controls
+            .shadow_section
             .draw(ctx, blocked, rect, y, &mut light.shadow)
         {
             self.was_editing.set(true);

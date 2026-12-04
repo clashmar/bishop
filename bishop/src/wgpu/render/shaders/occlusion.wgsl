@@ -4,6 +4,7 @@ struct OcclusionUniforms {
     direction_angles: vec4<f32>,
     occluder_bounds: vec4<f32>,
     pixel_grid_padding: vec4<f32>,
+    shadow_fade: vec4<f32>,
     resolution: vec4<f32>,
 }
 
@@ -61,6 +62,33 @@ fn segment_intersects_occluder_bounds(
     return entry <= exit;
 }
 
+fn distance_to_target_edge(position: vec2<f32>, direction: vec2<f32>) -> f32 {
+    var edge_distance = params.resolution.x + params.resolution.y;
+    if direction.x > 0.0001 {
+        edge_distance = min(edge_distance, (params.resolution.x - position.x) / direction.x);
+    } else if direction.x < -0.0001 {
+        edge_distance = min(edge_distance, -position.x / direction.x);
+    }
+    if direction.y > 0.0001 {
+        edge_distance = min(edge_distance, (params.resolution.y - position.y) / direction.y);
+    } else if direction.y < -0.0001 {
+        edge_distance = min(edge_distance, -position.y / direction.y);
+    }
+    return max(edge_distance, 0.0);
+}
+
+fn shadow_visibility_from_blocker_distance(
+    blocker_distance: f32,
+    shadow_reach: f32,
+) -> f32 {
+    let fade_strength = clamp(params.shadow_fade.x, 0.0, 1.0);
+    if fade_strength <= 0.0 {
+        return 0.0;
+    }
+    let distance_fraction = clamp(blocker_distance / max(shadow_reach, 1.0), 0.0, 1.0);
+    return distance_fraction * fade_strength;
+}
+
 fn visible_to_source(sample_position: vec2<f32>, source_position: vec2<f32>, max_distance: f32) -> f32 {
     let ray = sample_position - source_position;
     let distance_to_source = length(ray);
@@ -75,16 +103,22 @@ fn visible_to_source(sample_position: vec2<f32>, source_position: vec2<f32>, max
     }
 
     let step_count = ceil(distance_to_source);
-    var step_index = 1.0;
+    let shadow_direction = normalize(ray);
+    var step_index = step_count - 1.0;
     loop {
-        if step_index >= step_count {
+        if step_index < 1.0 {
             break;
         }
         let ray_position = source_position + ray * (step_index / step_count);
         if occluder_alpha(ray_position) >= 0.5 {
-            return 0.0;
+            let blocker_distance = distance_to_source * (1.0 - step_index / step_count);
+            let shadow_reach = min(
+                max_distance - distance(source_position, ray_position),
+                distance_to_target_edge(ray_position, shadow_direction),
+            );
+            return shadow_visibility_from_blocker_distance(blocker_distance, shadow_reach);
         }
-        step_index += 1.0;
+        step_index -= 1.0;
     }
     return 1.0;
 }
@@ -94,23 +128,7 @@ fn visible_to_directional(sample_position: vec2<f32>, direction: vec2<f32>) -> f
         return 1.0;
     }
     let ray = -normalize(direction);
-    let to_edge_x = select(
-        (params.resolution.x - sample_position.x) / max(ray.x, 0.0001),
-        -sample_position.x / min(ray.x, -0.0001),
-        ray.x < 0.0,
-    );
-    let to_edge_y = select(
-        (params.resolution.y - sample_position.y) / max(ray.y, 0.0001),
-        -sample_position.y / min(ray.y, -0.0001),
-        ray.y < 0.0,
-    );
-    var distance_to_edge = params.resolution.x + params.resolution.y;
-    if abs(ray.x) > 0.0001 {
-        distance_to_edge = min(distance_to_edge, max(to_edge_x, 0.0));
-    }
-    if abs(ray.y) > 0.0001 {
-        distance_to_edge = min(distance_to_edge, max(to_edge_y, 0.0));
-    }
+    let distance_to_edge = distance_to_target_edge(sample_position, ray);
     let edge_position = sample_position + ray * distance_to_edge;
     if !segment_intersects_occluder_bounds(sample_position, edge_position) {
         return 1.0;
@@ -121,9 +139,10 @@ fn visible_to_directional(sample_position: vec2<f32>, direction: vec2<f32>) -> f
         if step_index >= step_count {
             break;
         }
-        let ray_position = sample_position + ray * step_index;
-        if occluder_alpha(ray_position) >= 0.5 {
-            return 0.0;
+        let blocker_position = sample_position + ray * step_index;
+        if occluder_alpha(blocker_position) >= 0.5 {
+            let shadow_reach = distance_to_target_edge(blocker_position, -ray);
+            return shadow_visibility_from_blocker_distance(step_index, shadow_reach);
         }
         step_index += 1.0;
     }

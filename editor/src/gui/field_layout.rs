@@ -90,15 +90,43 @@ pub(crate) fn draw_float_slider_with_label_width(
     decimal_places: u32,
     label_width: f32,
 ) -> (f32, bool) {
-    let current = normalized_slider_value(current, 0.0, max, decimal_places);
+    draw_float_slider_with_range_and_label_width(
+        ctx,
+        blocked,
+        rect,
+        y,
+        input_id,
+        slider_id,
+        current,
+        0.0,
+        max,
+        decimal_places,
+        label_width,
+    )
+}
+
+pub(crate) fn draw_float_slider_with_range_and_label_width(
+    ctx: &mut WgpuContext,
+    blocked: bool,
+    rect: Rect,
+    y: f32,
+    input_id: WidgetId,
+    slider_id: WidgetId,
+    current: f32,
+    min: f32,
+    max: f32,
+    decimal_places: u32,
+    label_width: f32,
+) -> (f32, bool) {
+    let current = normalized_slider_value(current, min, max, decimal_places);
     let (input_rect, slider_rect) =
         numeric_slider_rects_with_label_width(rect, y, label_width);
     let (typed, input_commit) = NumberInput::new(input_id, input_rect, current)
-        .min(0.0)
+        .min(min)
         .max(max)
         .blocked(blocked)
         .show(ctx);
-    let (slider_value, slider_state) = Slider::new(slider_id, slider_rect, 0.0, max, current)
+    let (slider_value, slider_state) = Slider::new(slider_id, slider_rect, min, max, current)
         .blocked(blocked)
         .show(ctx);
     let input_changed = input_active(input_commit);
@@ -111,7 +139,7 @@ pub(crate) fn draw_float_slider_with_label_width(
         current
     };
     (
-        normalized_slider_value(value, 0.0, max, decimal_places),
+        normalized_slider_value(value, min, max, decimal_places),
         input_changed || slider_changed,
     )
 }

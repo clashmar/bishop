@@ -1,5 +1,11 @@
 //! Render operations trait for offscreen render targets.
 
+/// Minimum amount of per-light shadow attenuation.
+pub const SHADOW_STRENGTH_MIN: f32 = 0.0;
+/// Maximum amount of per-light shadow attenuation.
+pub const SHADOW_STRENGTH_MAX: f32 = 1.0;
+
+
 use super::BishopRenderTarget;
 use crate::types::Rect;
 
@@ -80,6 +86,8 @@ pub struct LightPassParams {
     pub pixel_grid_origin: [f32; 2],
     /// Visibility-filter radius in destination render-target pixels; zero keeps shadows hard.
     pub shadow_softness: f32,
+    /// Fraction of shadow attenuation applied, clamped to the inclusive range 0..=1.
+    pub shadow_strength: f32,
 }
 
 /// One sprite-emission input for the fixed emission pass.
@@ -154,6 +162,7 @@ pub trait RenderOps {
     ///
     /// `occluder_bounds` is screen-space; `None` means no occluders can block visibility.
     /// Bounds expand to retain snapped samples for pixelated lights.
+    /// `shadow_fade_strength` is a 0..=1 fraction of the available shadow reach.
     fn apply_light_visibility_mask(
         &mut self,
         occluders: &BishopRenderTarget,
@@ -161,6 +170,7 @@ pub trait RenderOps {
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
     ) -> Result<(), String>;
 
     /// Adds one direct light to a previously encoded illumination target.

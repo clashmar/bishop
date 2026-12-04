@@ -136,6 +136,7 @@ pub(crate) struct RoutedLight {
     pub(crate) pixel_grid_origin: [f32; 2],
     pub(crate) shadow: ShadowSettings,
     pub(crate) shadow_softness_pixels: f32,
+    pub(crate) shadow_fade_strength: f32,
     pub(crate) kind: RoutedLightKind,
 }
 

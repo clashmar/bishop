@@ -10,7 +10,8 @@ use crate::gui::field_layout::{
     BOTTOM_GUTTER, FIELD_GAP, FIELD_HEIGHT, LABEL_WIDTH, TOP_PADDING, draw_label, field_rect,
     normalized_slider_value, numeric_slider_rects,
 };
-use crate::gui::inspector::light_settings::{LightSettingsControls, ShadowSettingsControls};
+use crate::gui::inspector::light_settings::LightSettingsControls;
+use crate::gui::inspector::shadow_settings::ShadowSettingsSection;
 use crate::shared::scene_ui::inspector::InspectorContext;
 use bishop::prelude::{Rect, WgpuContext};
 use engine_core::ecs::inspector::layout::InspectorBodyLayout;
@@ -39,7 +40,7 @@ pub struct RoomAmbientModule {
     directional_angle_id: WidgetId,
     direction_control: DirectionControl,
     settings_controls: LightSettingsControls,
-    shadow_controls: ShadowSettingsControls,
+    shadow_section: ShadowSettingsSection,
     directional_enabled: Cell<bool>,
     directional_edit_start: Option<RoomAmbientSettings>,
     directional_was_editing: bool,
@@ -271,7 +272,7 @@ impl PropertyModule<Room> for RoomAmbientModule {
             );
             new_settings.directional_light.settings = light_settings;
             let settings_active = self.settings_controls.was_input_active();
-            let shadow_active = self.shadow_controls.draw(
+            let shadow_active = self.shadow_section.draw(
                 ctx,
                 self.input_blocked,
                 rect,
@@ -329,7 +330,7 @@ impl PropertyModule<Room> for RoomAmbientModule {
             .gap(FIELD_GAP)
             .rows(self.settings_controls.rows_without_scope(), FIELD_GAP)
             .gap(FIELD_GAP)
-            .rows(self.shadow_controls.rows(), FIELD_GAP)
+            .rows(self.shadow_section.rows(), FIELD_GAP)
             .bottom_gutter(BOTTOM_GUTTER)
     }
 

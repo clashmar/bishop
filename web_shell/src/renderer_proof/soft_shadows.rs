@@ -33,13 +33,8 @@ pub(super) fn verify(
         ),
         (
             "directional",
-            LightPassGeometry::Spot {
-                origin: [16.0, 16.0],
+            LightPassGeometry::Directional {
                 direction: [1.0, 0.0],
-                range: 100.0,
-                attenuation: 1.0,
-                inner_angle_radians: 0.8,
-                outer_angle_radians: 1.5,
             },
         ),
         (
@@ -63,11 +58,16 @@ pub(super) fn verify(
         let hard_output = context.create_drawable_render_target(120, 32);
         let soft_illumination = context.create_drawable_render_target(120, 32);
         let soft_output = context.create_drawable_render_target(120, 32);
+        let strength_zero_illumination = context.create_drawable_render_target(120, 32);
+        let strength_zero_output = context.create_drawable_render_target(120, 32);
+        let strength_half_illumination = context.create_drawable_render_target(120, 32);
+        let strength_half_output = context.create_drawable_render_target(120, 32);
         context.apply_light_visibility_mask(
             coverage,
             &visibility,
             geometry,
             Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+            0.0,
             0.0,
         )?;
 
@@ -79,6 +79,7 @@ pub(super) fn verify(
             pixel_size: 1.0,
             pixel_grid_origin: [0.0, 0.0],
             shadow_softness: 0.0,
+            shadow_strength: 1.0,
         };
         context.apply_light_pass(illumination, &unshadowed_illumination, None, params)?;
         context.composite_lighting_pass(albedo, &unshadowed_illumination, &unshadowed_output)?;
@@ -99,6 +100,34 @@ pub(super) fn verify(
             },
         )?;
         context.composite_lighting_pass(albedo, &soft_illumination, &soft_output)?;
+        context.apply_light_pass(
+            illumination,
+            &strength_zero_illumination,
+            Some(&visibility),
+            LightPassParams {
+                shadow_strength: 0.0,
+                ..params
+            },
+        )?;
+        context.composite_lighting_pass(
+            albedo,
+            &strength_zero_illumination,
+            &strength_zero_output,
+        )?;
+        context.apply_light_pass(
+            illumination,
+            &strength_half_illumination,
+            Some(&visibility),
+            LightPassParams {
+                shadow_strength: 0.5,
+                ..params
+            },
+        )?;
+        context.composite_lighting_pass(
+            albedo,
+            &strength_half_illumination,
+            &strength_half_output,
+        )?;
 
         let unshadowed_edge = context.read_render_target_pixel(&unshadowed_output, 54, 2)?;
         let hard_edge = context.read_render_target_pixel(&hard_output, 54, 2)?;
@@ -106,27 +135,170 @@ pub(super) fn verify(
         let unshadowed_core = context.read_render_target_pixel(&unshadowed_output, 60, 16)?;
         let hard_core = context.read_render_target_pixel(&hard_output, 60, 16)?;
         let soft_core = context.read_render_target_pixel(&soft_output, 60, 16)?;
+        let strength_zero_core = context.read_render_target_pixel(&strength_zero_output, 60, 16)?;
+        let strength_half_core = context.read_render_target_pixel(&strength_half_output, 60, 16)?;
         let albedo_occluder = context.read_render_target_pixel(albedo, 48, 16)?;
         let hard_occluder_edge = context.read_render_target_pixel(&hard_output, 44, 16)?;
         let soft_occluder_edge = context.read_render_target_pixel(&soft_output, 44, 16)?;
         let soft_occluder = context.read_render_target_pixel(&soft_output, 48, 16)?;
+        let hard_lit_side = context.read_render_target_pixel(&hard_output, 40, 16)?;
+        let soft_lit_side = context.read_render_target_pixel(&soft_output, 40, 16)?;
 
         if pixel_luminance(soft_edge) <= pixel_luminance(hard_edge)
             || pixel_luminance(soft_edge) >= pixel_luminance(unshadowed_edge)
             || pixel_luminance(hard_core) >= pixel_luminance(unshadowed_core)
             || pixel_luminance(soft_core) >= pixel_luminance(unshadowed_core)
             || pixel_luminance(soft_core) != pixel_luminance(hard_core)
+            || pixel_luminance(strength_zero_core) != pixel_luminance(unshadowed_core)
+            || pixel_luminance(strength_half_core) <= pixel_luminance(hard_core)
+            || pixel_luminance(strength_half_core) >= pixel_luminance(unshadowed_core)
             || pixel_luminance(soft_occluder_edge) != pixel_luminance(hard_occluder_edge)
+            || pixel_luminance(soft_lit_side) != pixel_luminance(hard_lit_side)
             || soft_occluder[3] != albedo_occluder[3]
         {
             return Err(format!(
-                "{kind} soft-shadow proof failed: unshadowed edge={unshadowed_edge:?}, hard edge={hard_edge:?}, soft edge={soft_edge:?}, unshadowed core={unshadowed_core:?}, hard core={hard_core:?}, soft core={soft_core:?}, albedo occluder={albedo_occluder:?}, hard occluder edge={hard_occluder_edge:?}, soft occluder edge={soft_occluder_edge:?}, soft occluder={soft_occluder:?}",
+                "{kind} soft-shadow proof failed: unshadowed edge={unshadowed_edge:?}, hard edge={hard_edge:?}, soft edge={soft_edge:?}, unshadowed core={unshadowed_core:?}, hard core={hard_core:?}, soft core={soft_core:?}, strength zero core={strength_zero_core:?}, strength half core={strength_half_core:?}, albedo occluder={albedo_occluder:?}, hard occluder edge={hard_occluder_edge:?}, soft occluder edge={soft_occluder_edge:?}, soft occluder={soft_occluder:?}, hard lit side={hard_lit_side:?}, soft lit side={soft_lit_side:?}",
             ));
         }
     }
 
     verify_spot_penumbra_is_smooth(context, illumination)?;
-    println!("BISHOP_WEBGL_SOFT_SHADOWS_OK kinds=point,spot,directional,area cases=hard,soft,opaque-core crisp-geometry-edge=true smooth-penumbra=true");
+    verify_shadow_fade_strength(context, coverage)?;
+    println!("BISHOP_WEBGL_SOFT_SHADOWS_OK kinds=point,spot,directional,area cases=hard,soft,strength-0,0.5,1,fade-strength=0,0.5,1,wide-radii=2,4,8,48,opaque-core crisp-geometry-edge=true smooth-penumbra=true");
+    Ok(())
+}
+
+
+fn verify_shadow_fade_strength(
+    context: &mut WebContext,
+    coverage: &WebRenderTarget,
+) -> Result<(), String> {
+    let cases = [
+        (
+            "point",
+            LightPassGeometry::Point {
+                center: [16.0, 16.0],
+                radius: 100.0,
+                attenuation: 1.0,
+            },
+        ),
+        (
+            "spot",
+            LightPassGeometry::Spot {
+                origin: [16.0, 16.0],
+                direction: [1.0, 0.0],
+                range: 100.0,
+                attenuation: 1.0,
+                inner_angle_radians: 0.2,
+                outer_angle_radians: 1.2,
+            },
+        ),
+        (
+            "directional",
+            LightPassGeometry::Directional {
+                direction: [1.0, 0.0],
+            },
+        ),
+        (
+            "area",
+            LightPassGeometry::Area {
+                center: [16.0, 16.0],
+                width: 16.0,
+                height: 12.0,
+                rotation_radians: 0.0,
+                range: 100.0,
+                attenuation: 1.0,
+            },
+        ),
+    ];
+
+    for (kind, geometry) in cases {
+        let fade_source = context.create_drawable_render_target(120, 32);
+        context.begin_render_to_target(&fade_source);
+        context.clear_background(Color::TRANSPARENT);
+        context.end_render_to_target();
+        let no_fade_visibility = context.create_drawable_render_target(120, 32);
+        let half_fade_visibility = context.create_drawable_render_target(120, 32);
+        let full_fade_visibility = context.create_drawable_render_target(120, 32);
+        let unshadowed = context.create_drawable_render_target(120, 32);
+        let hard_shadow = context.create_drawable_render_target(120, 32);
+        let half_faded_shadow = context.create_drawable_render_target(120, 32);
+        let fully_faded_shadow = context.create_drawable_render_target(120, 32);
+        context.apply_light_visibility_mask(
+            coverage,
+            &no_fade_visibility,
+            geometry,
+            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+            0.0,
+            0.0,
+        )?;
+        context.apply_light_visibility_mask(
+            coverage,
+            &half_fade_visibility,
+            geometry,
+            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+            0.0,
+            0.5,
+        )?;
+        context.apply_light_visibility_mask(
+            coverage,
+            &full_fade_visibility,
+            geometry,
+            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+            0.0,
+            1.0,
+        )?;
+
+        let params = LightPassParams {
+            geometry,
+            color: [1.0, 1.0, 1.0],
+            intensity: 2.0,
+            pixelated: false,
+            pixel_size: 1.0,
+            pixel_grid_origin: [0.0, 0.0],
+            shadow_softness: 0.0,
+            shadow_strength: 1.0,
+        };
+        context.apply_light_pass(&fade_source, &unshadowed, None, params)?;
+        context.apply_light_pass(
+            &fade_source,
+            &hard_shadow,
+            Some(&no_fade_visibility),
+            params,
+        )?;
+        context.apply_light_pass(
+            &fade_source,
+            &half_faded_shadow,
+            Some(&half_fade_visibility),
+            params,
+        )?;
+        context.apply_light_pass(
+            &fade_source,
+            &fully_faded_shadow,
+            Some(&full_fade_visibility),
+            params,
+        )?;
+        let unshadowed_core = context.read_render_target_pixel(&unshadowed, 80, 16)?;
+        let hard_core = context.read_render_target_pixel(&hard_shadow, 80, 16)?;
+        let half_faded_core = context.read_render_target_pixel(&half_faded_shadow, 80, 16)?;
+        let fully_faded_core = context.read_render_target_pixel(&fully_faded_shadow, 80, 16)?;
+        let unshadowed_luminance = pixel_luminance(unshadowed_core);
+        let hard_luminance = pixel_luminance(hard_core);
+        let half_luminance = pixel_luminance(half_faded_core);
+        let full_luminance = pixel_luminance(fully_faded_core);
+        let half_fade_delta = half_luminance.saturating_sub(hard_luminance);
+        let full_fade_delta = full_luminance.saturating_sub(hard_luminance);
+        if half_luminance <= hard_luminance
+            || full_luminance <= half_luminance
+            || full_luminance >= unshadowed_luminance
+            || half_fade_delta as f32 <= unshadowed_luminance as f32 * 0.05
+            || full_fade_delta as f32 <= unshadowed_luminance as f32 * 0.15
+        {
+            return Err(format!(
+                "{kind} linear fade failed: unshadowed={unshadowed_core:?}, hard={hard_core:?}, half={half_faded_core:?}, full={fully_faded_core:?}",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -136,7 +308,6 @@ fn verify_spot_penumbra_is_smooth(
 ) -> Result<(), String> {
     let visibility = context.create_drawable_render_target(120, 32);
     let hard_illumination = context.create_drawable_render_target(120, 32);
-    let soft_illumination = context.create_drawable_render_target(120, 32);
     context.begin_render_to_target(&visibility);
     context.clear_background(Color::TRANSPARENT);
     context.draw_rectangle(60.0, 0.0, 60.0, 32.0, Color::new(0.0, 1.0, 1.0, 1.0));
@@ -157,38 +328,43 @@ fn verify_spot_penumbra_is_smooth(
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
         shadow_softness: 0.0,
+        shadow_strength: 1.0,
     };
     context.apply_light_pass(illumination, &hard_illumination, Some(&visibility), params)?;
-    context.apply_light_pass(
-        illumination,
-        &soft_illumination,
-        Some(&visibility),
-        LightPassParams {
-            shadow_softness: 48.0,
-            ..params
-        },
-    )?;
-
     let hard_left = context.read_render_target_pixel(&hard_illumination, 59, 16)?;
     let hard_right = context.read_render_target_pixel(&hard_illumination, 60, 16)?;
-    let soft_profile = (48..=72)
-        .map(|x| context.read_render_target_pixel(&soft_illumination, x, 16))
-        .collect::<Result<Vec<_>, _>>()?;
-    let maximum_step = soft_profile
-        .windows(2)
-        .map(|pair| pixel_luminance(pair[0]).abs_diff(pixel_luminance(pair[1])))
-        .max()
-        .unwrap_or(0);
-    let monotonic = soft_profile
-        .windows(2)
-        .all(|pair| pixel_luminance(pair[0]) <= pixel_luminance(pair[1]));
-    if pixel_luminance(hard_right).saturating_sub(pixel_luminance(hard_left)) < 100
-        || !monotonic
-        || maximum_step > 50
-    {
+    if pixel_luminance(hard_right).saturating_sub(pixel_luminance(hard_left)) < 100 {
         return Err(format!(
-            "spot softness has visible contour steps: hard edge=({hard_left:?}, {hard_right:?}), maximum soft-edge luminance step={maximum_step}",
+            "spot hard-shadow fixture has no distinct edge: ({hard_left:?}, {hard_right:?})",
         ));
+    }
+    for radius in [2.0, 4.0, 8.0, 48.0] {
+        let soft_illumination = context.create_drawable_render_target(120, 32);
+        context.apply_light_pass(
+            illumination,
+            &soft_illumination,
+            Some(&visibility),
+            LightPassParams {
+                shadow_softness: radius,
+                ..params
+            },
+        )?;
+        let soft_profile = (48..=72)
+            .map(|x| context.read_render_target_pixel(&soft_illumination, x, 16))
+            .collect::<Result<Vec<_>, _>>()?;
+        let maximum_step = soft_profile
+            .windows(2)
+            .map(|pair| pixel_luminance(pair[0]).abs_diff(pixel_luminance(pair[1])))
+            .max()
+            .unwrap_or(0);
+        let monotonic = soft_profile
+            .windows(2)
+            .all(|pair| pixel_luminance(pair[0]) <= pixel_luminance(pair[1]));
+        if !monotonic || (radius == 48.0 && maximum_step > 50) {
+            return Err(format!(
+                "spot softness {radius} has visible contour steps: maximum soft-edge luminance step={maximum_step}",
+            ));
+        }
     }
     Ok(())
 }

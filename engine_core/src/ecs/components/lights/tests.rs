@@ -27,7 +27,10 @@ fn light_source_spot_light_defaults_validate_serialize_and_register() -> Result<
         style: LightStyle::Pixel,
         pixel_size: 3,
     };
-    spot.shadow = ShadowSettings { softness: 4.0 };
+    spot.shadow = ShadowSettings {
+        softness: 4.0,
+        ..ShadowSettings::default()
+    };
     let restored: SpotLight = ron::from_str(&ron::to_string(&spot)?)?;
     assert_eq!(restored.settings.color, spot.settings.color);
     assert_eq!(restored.settings.layer_scope, LightingLayerScope::AllVisibleLayers);
@@ -92,7 +95,10 @@ fn light_source_nested_settings_survive_ecs_serialization() -> Result<(), ron::E
             intensity: 2.0,
             ..Default::default()
         },
-        shadow: ShadowSettings { softness: 7.0 },
+        shadow: ShadowSettings {
+            softness: 7.0,
+            ..ShadowSettings::default()
+        },
         ..Default::default()
     };
     let glow = Glow {

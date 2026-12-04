@@ -276,12 +276,14 @@ where
                 pixel_size: 1.0,
                 pixel_grid_origin: [0.0, 0.0],
                 shadow_softness: case.shadow_softness_pixels as f32,
+                shadow_strength: 1.0,
             };
             context.apply_light_visibility_mask(
                 &coverage,
                 &visibility,
                 geometry,
                 profile_occluder_bounds(case),
+                0.0,
                 0.0,
             )?;
             let (source, destination) = if source_is_a {

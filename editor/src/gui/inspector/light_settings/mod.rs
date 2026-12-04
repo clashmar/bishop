@@ -2,17 +2,15 @@ use std::cell::Cell;
 
 use bishop::prelude::{Color, Rect, Vec3, WgpuContext};
 use engine_core::ecs::components::{
-    LightSettings, LightStyle, LightingLayerScope, ShadowSettings,
+    LightSettings, LightStyle, LightingLayerScope,
 };
 use crate::gui::field_layout::{
-    FIELD_GAP, FIELD_HEIGHT, LABEL_WIDTH, draw_float_slider, draw_float_slider_with_label_width,
+    FIELD_GAP, FIELD_HEIGHT, LABEL_WIDTH, draw_float_slider,
     draw_integer_slider, draw_label, field_rect, field_rect_with_label_width, input_active,
 };
 use widgets::{ColorInput, ColorInputEdit, Dropdown, Widget, WidgetId};
 
 const INTENSITY_MAX: f32 = 20.0;
-const SHADOW_SOFTNESS_MAX: f32 = 32.0;
-const SHADOW_SOFTNESS_LABEL_WIDTH: f32 = LABEL_WIDTH + 44.0;
 const PIXEL_SIZE_MIN: i32 = 1;
 const PIXEL_SIZE_MAX: i32 = 16;
 
@@ -28,45 +26,6 @@ pub(crate) struct LightSettingsControls {
     pixel_size_slider_id: WidgetId,
     pixel_size_visible: Cell<bool>,
     was_editing: Cell<bool>,
-}
-
-#[derive(Default)]
-pub(crate) struct ShadowSettingsControls {
-    softness_id: WidgetId,
-    softness_slider_id: WidgetId,
-}
-
-impl ShadowSettingsControls {
-    pub(crate) fn rows(&self) -> usize {
-        1
-    }
-
-    pub(crate) fn draw(
-        &mut self,
-        ctx: &mut WgpuContext,
-        blocked: bool,
-        rect: Rect,
-        y: f32,
-        settings: &mut ShadowSettings,
-    ) -> bool {
-        draw_label(ctx, "Shadow Softness:", rect, y);
-        let (softness, active) = draw_float_slider_with_label_width(
-            ctx,
-            blocked,
-            rect,
-            y,
-            self.softness_id,
-            self.softness_slider_id,
-            settings.softness,
-            SHADOW_SOFTNESS_MAX,
-            1,
-            SHADOW_SOFTNESS_LABEL_WIDTH,
-        );
-        if active {
-            settings.softness = softness;
-        }
-        active
-    }
 }
 
 impl LightSettingsControls {

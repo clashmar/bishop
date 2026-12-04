@@ -248,6 +248,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
             pixel_size: 1.0,
             pixel_grid_origin: [0.0, 0.0],
             shadow_softness: 0.0,
+            shadow_strength: 1.0,
         };
         context.apply_light_pass(
             &illumination_a,
@@ -261,6 +262,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
             &visibility,
             geometry,
             Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+            0.0,
             0.0,
         )?;
         context.apply_light_pass(
@@ -301,6 +303,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
         pixel_size: 1.0,
         pixel_grid_origin: [0.0, 0.0],
         shadow_softness: 0.0,
+        shadow_strength: 1.0,
     };
     let beam_reverse = LightPassParams {
         geometry: LightPassGeometry::Spot {
@@ -330,6 +333,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
         &beam_visibility,
         beam_forward.geometry,
         Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+        0.0,
         0.0,
     )?;
     context.apply_light_pass(

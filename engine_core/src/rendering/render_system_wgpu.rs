@@ -263,6 +263,7 @@ impl RenderSystem {
         contribution: RoomLightingContribution,
         geometry: LightPassGeometry,
         pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
         draw_occluders: F,
     ) -> Result<&BishopRenderTarget, String>
     where
@@ -289,6 +290,7 @@ impl RenderSystem {
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
+            shadow_fade_strength,
         )?;
         Ok(&targets.composite)
     }

@@ -385,6 +385,7 @@ impl RenderOps for WidgetTestContext {
         _geometry: LightPassGeometry,
         _occluder_bounds: Option<Rect>,
         _pixel_grid_cull_padding: f32,
+        _shadow_fade_strength: f32,
     ) -> Result<(), String> {
         panic!("lighting passes are not used in widget tests")
     }

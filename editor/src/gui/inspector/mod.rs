@@ -3,6 +3,7 @@ pub(crate) mod edit_mode;
 mod aseprite_slice_import;
 mod scrollable_pane;
 mod shape_fields;
+pub(crate) mod shadow_settings;
 #[cfg(test)]
 mod light_inspector_command_tests;
 pub mod animation_module;
