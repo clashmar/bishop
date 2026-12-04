@@ -1,5 +1,6 @@
 use crate::animation::clip_id_helpers::{clip_id_from_name, json_filename};
 use crate::animation::*;
+use crate::aseprite::{AsepriteCliError, run as run_aseprite};
 use crate::storage::path_utils::assets_folder;
 use bishop::prelude::*;
 use serde::Deserialize;
@@ -7,7 +8,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 
 /// Result of attempting to import Aseprite JSON metadata.
 pub enum JsonImportResult {
@@ -163,8 +163,6 @@ pub fn export_aseprite_folder(folder: &Path) -> AseExportResult {
         }
     };
 
-    let aseprite_path = find_aseprite_executable();
-
     for entry in entries.flatten() {
         let path = entry.path();
         if !is_aseprite_file(&path) {
@@ -180,29 +178,14 @@ pub fn export_aseprite_folder(folder: &Path) -> AseExportResult {
         let json_name = format!("{}.json", stem);
 
         let source_path = path.to_string_lossy();
-        let output = Command::new(&aseprite_path)
-            .args(aseprite_export_args(&source_path, &png_name, &json_name))
-            .current_dir(folder)
-            .output();
-
-        match output {
-            Ok(result) => {
-                if !result.status.success() {
-                    let stderr = String::from_utf8_lossy(&result.stderr);
-                    return AseExportResult::ExportFailed {
-                        file: stem,
-                        error: stderr.to_string(),
-                    };
-                }
-            }
-            Err(e) => {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    return AseExportResult::AsepriteNotFound;
-                }
-                return AseExportResult::ExportFailed {
-                    file: stem,
-                    error: e.to_string(),
-                };
+        match run_aseprite(
+            &aseprite_export_args(&source_path, &png_name, &json_name),
+            folder,
+        ) {
+            Ok(()) => {}
+            Err(AsepriteCliError::ExecutableNotFound) => return AseExportResult::AsepriteNotFound,
+            Err(AsepriteCliError::CommandFailed(error)) => {
+                return AseExportResult::ExportFailed { file: stem, error };
             }
         }
     }
@@ -222,33 +205,6 @@ fn aseprite_export_args<'a>(source_path: &'a str, png_name: &'a str, json_name: 
         "--data",
         json_name,
     ]
-}
-
-/// Find the Aseprite executable, checking common installation paths.
-fn find_aseprite_executable() -> String {
-    #[cfg(target_os = "macos")]
-    {
-        let macos_path = "/Applications/Aseprite.app/Contents/MacOS/aseprite";
-        if Path::new(macos_path).exists() {
-            return macos_path.to_string();
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        let common_paths = [
-            r"C:\Program Files\Aseprite\Aseprite.exe",
-            r"C:\Program Files (x86)\Aseprite\Aseprite.exe",
-            r"C:\Program Files\Steam\steamapps\common\Aseprite\Aseprite.exe",
-        ];
-        for path in common_paths {
-            if Path::new(path).exists() {
-                return path.to_string();
-            }
-        }
-    }
-
-    "aseprite".to_string()
 }
 
 /// Returns true if the path has an Aseprite file extension.
