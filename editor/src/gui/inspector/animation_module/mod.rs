@@ -16,8 +16,12 @@ use ::widgets::constants::{colors, layout};
 use strum::IntoEnumIterator;
 
 mod clip_selector;
+pub(crate) mod controller_selector;
 mod fields;
 pub mod frame_edit;
+
+#[cfg(test)]
+mod tests;
 
 use clip_selector::{draw_current_clip_dropdowns, fill_all_clip_ids};
 use fields::{
@@ -57,6 +61,9 @@ pub struct AnimationModule {
     frame_edit_toggle_id: WidgetId,
     prev_frame_id: WidgetId,
     next_frame_id: WidgetId,
+    controller_dropdown_id: WidgetId,
+    create_controller_id: WidgetId,
+    clear_controller_id: WidgetId,
 }
 
 impl InspectorModule for AnimationModule {
@@ -175,6 +182,20 @@ impl InspectorModule for AnimationModule {
         }
 
         y += MARGIN + layout::WIDGET_PADDING;
+
+        controller_selector::draw(
+            ctx,
+            self,
+            rect,
+            y,
+            controller_selector::ControllerSelectorInput {
+                entity,
+                animation,
+                asset_registry,
+                blocked,
+            },
+        );
+        y += controller_selector::BODY_HEIGHT + controller_selector::AFTER_SECTION_GAP;
 
         // Return if there is no current clip
         if animation.current.is_none() {
@@ -411,13 +432,18 @@ impl InspectorModule for AnimationModule {
                 .top_padding(layout::WIDGET_SPACING)
                 .rows(8, SECTION_SPACING)
                 .gap(SECTION_SPACING)
-                .block(IMPORT_ROW_HEIGHT);
+                .block(IMPORT_ROW_HEIGHT)
+                .gap(controller_selector::AFTER_SECTION_GAP)
+                .block(controller_selector::BODY_HEIGHT)
+                .gap(controller_selector::AFTER_SECTION_GAP);
         }
 
         InspectorBodyLayout::new()
             .top_padding(layout::WIDGET_SPACING)
             .bottom_gutter(layout::WIDGET_PADDING)
             .block(BUTTON_ROW_HEIGHT)
+            .gap(layout::WIDGET_PADDING)
+            .block(controller_selector::BODY_HEIGHT)
     }
 }
 
@@ -436,21 +462,6 @@ inventory::submit! {
             )
         },
         allowed_for: None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn populated_animation_height_matches_drawn_sections() {
-        let module = AnimationModule {
-            has_clips: true,
-            ..Default::default()
-        };
-
-        assert_eq!(module.body_layout().height(), 370.0);
     }
 }
 

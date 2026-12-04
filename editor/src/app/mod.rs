@@ -539,6 +539,10 @@ impl Editor {
             .is_some_and(|editor| editor.view_preview)
             || matches!(self.mode, EditorMode::Menu) && self.menu_editor.view_preview)
         {
+            crate::gui::inspector::animation_module::controller_selector::open_requested_prompt(
+                self,
+                ctx,
+            );
             ctx.set_default_camera();
 
             // Draw all panels
