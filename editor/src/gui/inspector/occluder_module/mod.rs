@@ -13,7 +13,7 @@ use engine_core::ecs::{
     ShapeDimension, TilePlacement,
 };
 use engine_core::game::GameCtxMut;
-use widgets::{Button, Dropdown, NumberInput, Widget, WidgetId};
+use widgets::{Button, Dropdown, NumberInput, Slider, SliderState, Widget, WidgetId};
 
 use crate::editor_assets::assets::{move_icon, refresh_icon};
 use crate::gui::inspector::collider_module::default_collider_for_reset;
@@ -71,6 +71,7 @@ pub struct OccluderModule {
     capsule_height_id: WidgetId,
     offset_x_id: WidgetId,
     offset_y_id: WidgetId,
+    occlusion_id: WidgetId,
     controls: Cell<VisibleControls>,
 }
 
@@ -101,7 +102,7 @@ impl InspectorModule for OccluderModule {
 
     fn body_layout(&self) -> InspectorBodyLayout {
         let controls = self.controls.get();
-        let rows = 2 + usize::from(controls.geometry) * (1 + controls.dimension_rows + 2);
+        let rows = 3 + usize::from(controls.geometry) * (1 + controls.dimension_rows + 2);
         InspectorBodyLayout::new()
             .top_padding(TOP_PADDING)
             .rows(rows, FIELD_GAP)
@@ -197,6 +198,21 @@ impl InspectorModule for OccluderModule {
         .show(ctx)
         {
             occluder.layer_scope = scope;
+        }
+        y += FIELD_HEIGHT + FIELD_GAP;
+
+        draw_label(ctx, "Occlusion:", rect, y);
+        let (occlusion, occlusion_state) = Slider::new(
+            self.occlusion_id,
+            field_rect(rect, y),
+            0.0,
+            1.0,
+            occluder.occlusion,
+        )
+        .blocked(blocked)
+        .show(ctx);
+        if !blocked && !matches!(occlusion_state, SliderState::Unchanged) {
+            occluder.occlusion = occlusion.clamp(0.0, 1.0);
         }
         y += FIELD_HEIGHT + FIELD_GAP;
 

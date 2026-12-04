@@ -813,13 +813,15 @@ impl WgpuContext {
     pub(crate) fn apply_light_visibility_mask(
         &mut self,
         occluders: &BishopRenderTarget,
+        previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
+        occlusion: f32,
     ) -> Result<(), String> {
-        validate_visibility_mask_targets(occluders, destination)?;
+        validate_visibility_mask_targets(occluders, previous_visibility, destination)?;
         self.flush_if_needed();
         let mut encoder = self.graphics.device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor { label: Some("point_light_visibility_mask_pass") },
@@ -830,11 +832,13 @@ impl WgpuContext {
             &mut encoder,
             &self.fullscreen_quad_renderer,
             occluders,
+            previous_visibility,
             destination,
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
             shadow_fade_strength,
+            occlusion,
         );
         self.graphics.queue.submit(std::iter::once(encoder.finish()));
         Ok(())
@@ -945,13 +949,21 @@ fn validate_lighting_targets(
 
 fn validate_visibility_mask_targets(
     occluders: &BishopRenderTarget,
+    previous_visibility: &BishopRenderTarget,
     destination: &BishopRenderTarget,
 ) -> Result<(), String> {
-    if std::ptr::eq(occluders.texture(), destination.texture()) {
-        return Err("light occluder and visibility mask targets must differ".to_owned());
+    if std::ptr::eq(occluders.texture(), previous_visibility.texture())
+        || std::ptr::eq(occluders.texture(), destination.texture())
+        || std::ptr::eq(previous_visibility.texture(), destination.texture())
+    {
+        return Err("light occluder, previous visibility, and destination targets must differ".to_owned());
     }
-    if occluders.width() != destination.width() || occluders.height() != destination.height() {
-        return Err("light occluder and visibility mask dimensions must match".to_owned());
+    if occluders.width() != destination.width()
+        || occluders.height() != destination.height()
+        || previous_visibility.width() != destination.width()
+        || previous_visibility.height() != destination.height()
+    {
+        return Err("light occluder, previous visibility, and destination dimensions must match".to_owned());
     }
     Ok(())
 }

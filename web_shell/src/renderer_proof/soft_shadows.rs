@@ -5,6 +5,66 @@ use bishop::web::{WebContext, WebRenderTarget};
 
 use super::pixel_luminance;
 
+
+fn verify_per_occluder_transmission(
+    context: &mut WebContext,
+    first_coverage: &WebRenderTarget,
+) -> Result<(), String> {
+    let geometry = LightPassGeometry::Point {
+        center: [16.0, 16.0],
+        radius: 100.0,
+        attenuation: 1.0,
+    };
+    let initial = initial_visibility(context, 120, 32);
+    let first_half = context.create_drawable_render_target(120, 32);
+    context.apply_light_visibility_mask(
+        first_coverage,
+        &initial,
+        &first_half,
+        geometry,
+        Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+        0.0,
+        0.0,
+        0.5,
+    )?;
+
+    let second_coverage = context.create_drawable_render_target(120, 32);
+    context.begin_render_to_target(&second_coverage);
+    context.clear_background(Color::TRANSPARENT);
+    context.draw_rectangle(60.0, 5.0, 8.0, 22.0, Color::WHITE);
+    context.end_render_to_target();
+    let two_half = context.create_drawable_render_target(120, 32);
+    context.apply_light_visibility_mask(
+        &second_coverage,
+        &first_half,
+        &two_half,
+        geometry,
+        Some(Rect::new(59.0, 4.0, 10.0, 24.0)),
+        0.0,
+        0.0,
+        0.5,
+    )?;
+
+    let first_visibility = context.read_render_target_pixel(&first_half, 88, 16)?[3];
+    let two_visibility = context.read_render_target_pixel(&two_half, 88, 16)?[3];
+    if (i16::from(first_visibility) - 128).abs() > 8
+        || (i16::from(two_visibility) - 64).abs() > 8
+    {
+        return Err(format!(
+            "per-occluder transmission did not multiply independently: one half={first_visibility}, two halves={two_visibility}"
+        ));
+    }
+    Ok(())
+}
+
+fn initial_visibility(context: &mut WebContext, width: u32, height: u32) -> WebRenderTarget {
+    let target = context.create_drawable_render_target(width, height);
+    context.begin_render_to_target(&target);
+    context.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
+    context.end_render_to_target();
+    target
+}
+
 pub(super) fn verify(
     context: &mut WebContext,
     albedo: &WebRenderTarget,
@@ -50,7 +110,10 @@ pub(super) fn verify(
         ),
     ];
 
+    verify_per_occluder_transmission(context, coverage)?;
+
     for (kind, geometry) in cases {
+        let previous_visibility = initial_visibility(context, 120, 32);
         let visibility = context.create_drawable_render_target(120, 32);
         let unshadowed_illumination = context.create_drawable_render_target(120, 32);
         let unshadowed_output = context.create_drawable_render_target(120, 32);
@@ -64,11 +127,13 @@ pub(super) fn verify(
         let strength_half_output = context.create_drawable_render_target(120, 32);
         context.apply_light_visibility_mask(
             coverage,
+            &previous_visibility,
             &visibility,
             geometry,
             Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
             0.0,
             0.0,
+            1.0,
         )?;
 
         let params = LightPassParams {
@@ -217,6 +282,7 @@ fn verify_shadow_fade_strength(
         context.begin_render_to_target(&fade_source);
         context.clear_background(Color::TRANSPARENT);
         context.end_render_to_target();
+        let previous_visibility = initial_visibility(context, 120, 32);
         let no_fade_visibility = context.create_drawable_render_target(120, 32);
         let half_fade_visibility = context.create_drawable_render_target(120, 32);
         let full_fade_visibility = context.create_drawable_render_target(120, 32);
@@ -226,26 +292,32 @@ fn verify_shadow_fade_strength(
         let fully_faded_shadow = context.create_drawable_render_target(120, 32);
         context.apply_light_visibility_mask(
             coverage,
+            &previous_visibility,
             &no_fade_visibility,
             geometry,
             Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
             0.0,
             0.0,
+            1.0,
         )?;
         context.apply_light_visibility_mask(
             coverage,
+            &previous_visibility,
             &half_fade_visibility,
             geometry,
             Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
             0.0,
             0.5,
+            1.0,
         )?;
         context.apply_light_visibility_mask(
             coverage,
+            &previous_visibility,
             &full_fade_visibility,
             geometry,
             Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
             0.0,
+            1.0,
             1.0,
         )?;
 

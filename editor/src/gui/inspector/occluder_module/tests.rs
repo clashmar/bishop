@@ -3,9 +3,13 @@ use super::{
     reset_occluder_to_default,
     set_geometry_source_to_default,
     source_options,
+    OccluderModule,
 };
 use bishop::prelude::{Vec2, vec2};
 use engine_core::ecs::{Collider, Occluder, Shape2D};
+use engine_core::ecs::inspector::module::InspectorModule;
+use engine_core::ecs::inspector::layout::InspectorBodyLayout;
+use crate::gui::field_layout::{BOTTOM_GUTTER, FIELD_GAP, TOP_PADDING};
 
 #[test]
 fn occluder_shape_label_matches_the_shared_aabb_shape_label() {
@@ -97,4 +101,16 @@ fn occluder_module_when_used_for_an_entity_then_excludes_tile_cell_source() {
 #[test]
 fn occluder_module_when_used_for_a_tile_then_only_offers_tile_cell_source() {
     assert_eq!(source_options(true), &[OccluderSource::TileCell]);
+}
+
+#[test]
+fn occluder_inspector_reserves_a_row_for_transmission_control() {
+    let module = OccluderModule::default();
+    let expected_height = InspectorBodyLayout::new()
+        .top_padding(TOP_PADDING)
+        .rows(3, FIELD_GAP)
+        .bottom_gutter(BOTTOM_GUTTER)
+        .height();
+
+    assert_eq!(module.body_layout().height(), expected_height);
 }

@@ -286,20 +286,24 @@ impl RenderOps for WebContext {
     fn apply_light_visibility_mask(
         &mut self,
         occluders: &WebRenderTarget,
+        previous_visibility: &WebRenderTarget,
         destination: &WebRenderTarget,
         geometry: LightPassGeometry,
         occluder_bounds: Option<crate::Rect>,
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
+        occlusion: f32,
     ) -> Result<(), String> {
         WebContext::apply_light_visibility_mask(
             self,
             occluders,
+            previous_visibility,
             destination,
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
             shadow_fade_strength,
+            occlusion,
         )
     }
 

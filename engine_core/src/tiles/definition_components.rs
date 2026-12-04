@@ -279,6 +279,7 @@ mod tests {
         let occluder = Occluder {
             source: OccluderSource::TileCell,
             layer_scope: LightingLayerScope::AllVisibleLayers,
+            ..Occluder::default()
         };
         let tile_id = game.tile_registry.insert(TileDef {
             sprite_id: SpriteId(1),

@@ -32,6 +32,28 @@ pub(crate) fn draw_emission_mask<C: BishopContext>(
     destination: Rect,
     flip_x: bool,
 ) -> bool {
+    draw_visual_alpha_mask(ctx, sprite_manager, sprite_id, source, destination, flip_x)
+}
+
+pub(crate) fn draw_occluder_mask<C: BishopContext>(
+    ctx: &mut C,
+    sprite_manager: &mut SpriteManager,
+    sprite_id: SpriteId,
+    source: Rect,
+    destination: Rect,
+    flip_x: bool,
+) -> bool {
+    draw_visual_alpha_mask(ctx, sprite_manager, sprite_id, source, destination, flip_x)
+}
+
+fn draw_visual_alpha_mask<C: BishopContext>(
+    ctx: &mut C,
+    sprite_manager: &mut SpriteManager,
+    sprite_id: SpriteId,
+    source: Rect,
+    destination: Rect,
+    flip_x: bool,
+) -> bool {
     if ![
         source.x,
         source.y,

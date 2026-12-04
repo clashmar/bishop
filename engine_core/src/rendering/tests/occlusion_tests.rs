@@ -147,6 +147,7 @@ fn geometry_occluder_uses_entity_pivot_and_world_offset() {
                 offset: vec2(2.0, 3.0),
             },
             layer_scope: LightingLayerScope::AllVisibleLayers,
+            occlusion: 0.35,
         })
         .with_current_room_layer(room_id, RoomLayer::Front)
         .finish();
@@ -155,6 +156,7 @@ fn geometry_occluder_uses_entity_pivot_and_world_offset() {
 
     assert_eq!(occluders.len(), 1);
     assert_eq!(occluders[0].entity, entity);
+    assert_eq!(occluders[0].occlusion, 0.35);
     assert_eq!(occluders[0].source, OccluderRenderSource::Geometry {
         shape: crate::ecs::Shape2D::Aabb {
             width: 20.0,
@@ -231,6 +233,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
         components: vec![tile_definition_component_snapshot(Occluder {
             source: OccluderSource::TileCell,
             layer_scope: LightingLayerScope::OwningLayer,
+            ..Occluder::default()
         })],
     });
     let cross_layer_id = registry.insert(TileDef {
@@ -238,6 +241,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
         components: vec![tile_definition_component_snapshot(Occluder {
             source: OccluderSource::TileCell,
             layer_scope: LightingLayerScope::AllVisibleLayers,
+            ..Occluder::default()
         })],
     });
     let invalid_geometry_id = registry.insert(TileDef {
@@ -248,6 +252,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
                 offset: Vec2::ZERO,
             },
             layer_scope: LightingLayerScope::OwningLayer,
+            ..Occluder::default()
         })],
     });
     let invalid_alpha_id = registry.insert(TileDef {
@@ -266,6 +271,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
         .with(Occluder {
             source: OccluderSource::TileCell,
             layer_scope: LightingLayerScope::OwningLayer,
+            ..Occluder::default()
         })
         .finish();
     let second = ecs
@@ -275,6 +281,7 @@ fn tile_cell_occluders_cover_each_linked_placement_and_reject_invalid_sources() 
         .with(Occluder {
             source: OccluderSource::TileCell,
             layer_scope: LightingLayerScope::AllVisibleLayers,
+            ..Occluder::default()
         })
         .finish();
     let invalid_non_tile = ecs
@@ -403,3 +410,34 @@ fn occluder_render_source_reports_world_bounds_for_each_source_kind() {
     assert!(sources.iter().all(|source| source.world_bounds() == Some(expected_bounds)));
 }
 
+
+#[test]
+fn visibility_accumulator_initialization_writes_the_target_before_sampling() {
+    let source = include_str!("../render_system_wgpu.rs");
+    let initialization = source
+        .split_once("ctx.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));")
+        .expect("visibility accumulator should be initialized explicitly")
+        .1;
+    let end_target = initialization
+        .find("ctx.end_render_to_target();")
+        .expect("visibility target should be ended after initialization");
+    let initialization = &initialization[..end_target];
+
+    assert!(initialization.contains("ctx.draw_rectangle("));
+    assert!(initialization.contains("visibility_a.width() as f32"));
+    assert!(initialization.contains("visibility_a.height() as f32"));
+
+    let profile = include_str!("../../../../bishop/src/material/lighting_profile.rs");
+    let profile_initialization = profile
+        .split_once("context.begin_render_to_target(&initial_visibility);")
+        .expect("lighting profile should initialize its visibility target")
+        .1;
+    let end_target = profile_initialization
+        .find("context.end_render_to_target();")
+        .expect("lighting profile visibility target should be ended after initialization");
+    let profile_initialization = &profile_initialization[..end_target];
+
+    assert!(profile_initialization.contains("context.draw_rectangle("));
+    assert!(profile_initialization.contains("case.target_width as f32"));
+    assert!(profile_initialization.contains("case.target_height as f32"));
+}

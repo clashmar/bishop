@@ -316,11 +316,13 @@ impl LightingRenderer {
         encoder: &mut wgpu::CommandEncoder,
         quad: &FullscreenQuadRenderer,
         occluders: &BishopRenderTarget,
+        previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
+        occlusion: f32,
     ) {
         self.occlusion.render(
             device,
@@ -328,11 +330,13 @@ impl LightingRenderer {
             encoder,
             quad,
             occluders,
+            previous_visibility,
             destination,
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
             shadow_fade_strength,
+            occlusion,
         );
     }
 

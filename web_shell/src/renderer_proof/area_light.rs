@@ -95,13 +95,19 @@ pub(super) fn render(
     context.clear_background(Color::TRANSPARENT);
     context.draw_rectangle(44.0, 13.0, 8.0, 3.0, Color::WHITE);
     context.end_render_to_target();
+    let initial_visibility = context.create_drawable_render_target(120, 32);
+    context.begin_render_to_target(&initial_visibility);
+    context.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
+    context.end_render_to_target();
     context.apply_light_visibility_mask(
         &area_coverage,
+        &initial_visibility,
         &area_visibility,
         area_shadow_geometry,
         Some(Rect::new(43.0, 12.0, 10.0, 5.0)),
         0.0,
         0.0,
+        1.0,
     )?;
     context.apply_light_pass(
         &illumination,

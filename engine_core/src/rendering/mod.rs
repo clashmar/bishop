@@ -5,6 +5,7 @@ pub mod render_room;
 mod room_layer_rendering;
 mod room_layer_draw;
 mod occlusion;
+mod occluder_draw;
 pub(crate) mod light_rendering;
 pub mod particles;
 mod particle_draw;

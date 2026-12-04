@@ -254,6 +254,18 @@ where
             &illumination_a,
             AmbientPassParams { color: [0.0, 0.0, 0.0], exposure: 1.0, darkness: 0.0 },
         )?;
+        let initial_visibility = context.create_drawable_render_target(case.target_width, case.target_height);
+        context.begin_render_to_target(&initial_visibility);
+        context.set_default_camera();
+        context.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
+        context.draw_rectangle(
+            0.0,
+            0.0,
+            case.target_width as f32,
+            case.target_height as f32,
+            Color::new(0.0, 0.0, 0.0, 1.0),
+        );
+        context.end_render_to_target();
         let mut source_is_a = true;
         for index in 0..case.light_count {
             let x = if case.target_width >= 1000 && case.light_count == 1 {
@@ -280,11 +292,13 @@ where
             };
             context.apply_light_visibility_mask(
                 &coverage,
+                &initial_visibility,
                 &visibility,
                 geometry,
                 profile_occluder_bounds(case),
                 0.0,
                 0.0,
+                1.0,
             )?;
             let (source, destination) = if source_is_a {
                 (&illumination_a, &illumination_b)

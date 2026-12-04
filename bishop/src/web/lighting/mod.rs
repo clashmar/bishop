@@ -163,20 +163,24 @@ impl WebLightingRenderer {
     fn visibility_mask(
         &self,
         occluders: &WebRenderTarget,
+        previous_visibility: &WebRenderTarget,
         destination: &WebRenderTarget,
         geometry: LightPassGeometry,
         occluder_bounds: Option<crate::Rect>,
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
+        occlusion: f32,
     ) -> Result<(), String> {
         self.occlusion.render(
             self,
             occluders,
+            previous_visibility,
             destination,
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
             shadow_fade_strength,
+            occlusion,
         )
     }
 
@@ -510,22 +514,26 @@ impl WebContext {
     pub(crate) fn apply_light_visibility_mask(
         &mut self,
         occluders: &WebRenderTarget,
+        previous_visibility: &WebRenderTarget,
         destination: &WebRenderTarget,
         geometry: LightPassGeometry,
         occluder_bounds: Option<crate::Rect>,
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
+        occlusion: f32,
     ) -> Result<(), String> {
         if self.renderer.active_target.is_some() {
             return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
         }
         self.lighting_renderer.visibility_mask(
             occluders,
+            previous_visibility,
             destination,
             geometry,
             occluder_bounds,
             pixel_grid_cull_padding,
             shadow_fade_strength,
+            occlusion,
         )
     }
 

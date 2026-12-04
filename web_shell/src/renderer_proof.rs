@@ -39,6 +39,14 @@ struct FrameRect {
 
 type LoadedAssets = Result<(Vec<u8>, Vec<u8>), String>;
 
+fn initial_visibility(context: &mut WebContext, width: u32, height: u32) -> WebRenderTarget {
+    let target = context.create_drawable_render_target(width, height);
+    context.begin_render_to_target(&target);
+    context.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
+    context.end_render_to_target();
+    target
+}
+
 #[derive(Default)]
 struct ProofState {
     pending: Option<LoadedAssets>,
@@ -238,6 +246,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
     context.begin_render_to_target(&proof);
     context.clear_background(Color::BLACK);
     context.end_render_to_target();
+    let initial_visibility = initial_visibility(context, 120, 32);
     let mut point_visibility_pixels = None;
     for (index, geometry) in geometries.into_iter().enumerate() {
         let params = LightPassParams {
@@ -259,11 +268,13 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
         context.composite_lighting_pass(&albedo, &unshadowed_illumination, &unshadowed_output)?;
         context.apply_light_visibility_mask(
             &coverage,
+            &initial_visibility,
             &visibility,
             geometry,
             Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
             0.0,
             0.0,
+            1.0,
         )?;
         context.apply_light_pass(
             &illumination_a,
@@ -330,11 +341,13 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
     context.composite_lighting_pass(&albedo, &reverse_illumination, &reverse_output)?;
     context.apply_light_visibility_mask(
         &coverage,
+        &initial_visibility,
         &beam_visibility,
         beam_forward.geometry,
         Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
         0.0,
         0.0,
+        1.0,
     )?;
     context.apply_light_pass(
         &illumination_a,

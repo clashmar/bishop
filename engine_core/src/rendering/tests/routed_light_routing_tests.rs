@@ -46,6 +46,7 @@ fn routed_occluder(
         entity,
         owner_layer,
         scope,
+        occlusion: 0.35,
         source: OccluderRenderSource::TileCell {
             bounds: Rect::new(0.0, 0.0, 16.0, 16.0),
         },
@@ -166,6 +167,7 @@ fn routed_light_kinds_keep_deterministic_layer_and_occluder_associations() {
             })
             .expect("every routed source has an occlusion set");
         assert_eq!(set.softness, softness);
+        assert!(set.occluders.iter().all(|occluder| occluder.occlusion == 0.35));
         assert_eq!(
             set.occluders
                 .iter()

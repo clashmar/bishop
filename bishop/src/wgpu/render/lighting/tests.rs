@@ -55,8 +55,8 @@ fn occlusion_shader_emits_bounded_hard_visibility_from_binary_alpha() {
     assert!(occlusion.contains("cos(outer_angle * 0.5 + angular_padding)"));
     assert!(appears_before(
         occlusion,
-        "if outside_light_bounds(sample_position)",
         "let coverage = select(0.0, 1.0, occluder_alpha(sample_position) >= 0.5);",
+        "if outside_light_bounds(sample_position)",
     ));
     let webgl_occlusion = backend_source("web/lighting/occlusion.rs");
     assert!(webgl_occlusion.contains("u_pixel_grid_padding"));
@@ -71,11 +71,11 @@ fn occlusion_shader_emits_bounded_hard_visibility_from_binary_alpha() {
     ));
     assert!(appears_before(
         &webgl_occlusion,
-        "if (outside_light_bounds(sample_position))",
         "float coverage = step(0.5, occluder_alpha(sample_position));",
+        "if (outside_light_bounds(sample_position))",
     ));
     assert!(occlusion.contains("let coverage = select(0.0, 1.0, occluder_alpha(sample_position) >= 0.5);"));
-    assert!(occlusion.contains("return vec4<f32>(coverage, visibility, visibility, visibility);"));
+    assert!(occlusion.contains("return vec4<f32>(combined_coverage, visibility, visibility, visibility);"));
     assert!(point_light.contains("let visibility = filtered_visibility("));
     assert!(point_light.contains("params.settings.w > 0.5"));
     assert!(point_light.contains("params.shadow.x"));
@@ -190,7 +190,7 @@ fn directional_visibility_keeps_covered_receiver_pixels_lit_on_both_backends() {
         "let ray = -normalize(direction)",
     ));
     assert!(wgsl_directional.contains(
-        "if occluder_alpha(sample_position) >= 0.5 {\n        return 1.0;\n    }"
+        "if occluder_alpha(sample_position) >= 0.5 {\n        return previous_visibility;\n    }"
     ));
     assert!(appears_before(
         webgl_directional,
@@ -198,7 +198,7 @@ fn directional_visibility_keeps_covered_receiver_pixels_lit_on_both_backends() {
         "vec2 ray = -normalize(direction)",
     ));
     assert!(webgl_directional.contains(
-        "if (occluder_alpha(sample_position) >= 0.5) {\n        return 1.0;\n    }"
+        "if (occluder_alpha(sample_position) >= 0.5) {\n        return previous_visibility;\n    }"
     ));
 }
 
@@ -291,37 +291,57 @@ fn visibility_shaders_apply_linear_fade_strength_over_the_shadow_reach() {
     let wgsl = backend_source("wgpu/render/shaders/occlusion.wgsl");
     let webgl = backend_source("web/lighting/occlusion.rs");
 
-    assert!(wgsl.contains("fn shadow_visibility_from_blocker_distance("));
+    assert!(wgsl.contains("fn apply_occluder_transmission("));
     assert!(wgsl.contains("shadow_reach: f32,"));
     assert!(wgsl.contains("fn distance_to_target_edge("));
     assert!(wgsl.contains("let fade_strength = clamp(params.shadow_fade.x, 0.0, 1.0);"));
-    assert!(wgsl.contains("if fade_strength <= 0.0"));
     assert!(wgsl.contains("let distance_fraction = clamp(blocker_distance / max(shadow_reach, 1.0), 0.0, 1.0);"));
-    assert!(wgsl.contains("return distance_fraction * fade_strength;"));
+    assert!(wgsl.contains("let fade_amount = distance_fraction * fade_strength;"));
+    assert!(wgsl.contains("return previous_visibility * mix(transmitted_visibility, 1.0, fade_amount);"));
     assert!(wgsl.contains("var step_index = step_count - 1.0"));
     assert!(wgsl.contains("distance_to_source * (1.0 - step_index / step_count)"));
     assert!(wgsl.contains("let shadow_direction = normalize(ray);"));
     assert!(wgsl.contains("max_distance - distance(source_position, ray_position),"));
     assert!(wgsl.contains("distance_to_target_edge(ray_position, shadow_direction),"));
-    assert!(wgsl.contains("shadow_visibility_from_blocker_distance(blocker_distance, shadow_reach)"));
+    assert!(wgsl.contains("apply_occluder_transmission(previous_visibility, blocker_distance, shadow_reach)"));
     assert!(wgsl.contains("let shadow_reach = distance_to_target_edge(blocker_position, -ray);"));
-    assert!(wgsl.contains("shadow_visibility_from_blocker_distance(step_index, shadow_reach)"));
+    assert!(wgsl.contains("apply_occluder_transmission(previous_visibility, step_index, shadow_reach)"));
     assert!(webgl.contains("float distance_to_target_edge(vec2 position, vec2 direction)"));
-    assert!(webgl.contains("float shadow_visibility_from_blocker_distance(float blocker_distance, float shadow_reach)"));
     assert!(webgl.contains("float fade_strength = clamp(u_shadow_fade_strength, 0.0, 1.0);"));
-    assert!(webgl.contains("if (fade_strength <= 0.0)"));
+    assert!(webgl.contains("float occlusion_amount = clamp(u_occlusion, 0.0, 1.0);"));
     assert!(webgl.contains("clamp(blocker_distance / max(shadow_reach, 1.0), 0.0, 1.0)"));
-    assert!(webgl.contains("distance_fraction * fade_strength"));
+    assert!(webgl.contains("float fade_amount = distance_fraction * fade_strength;"));
+    assert!(webgl.contains("previous_visibility * mix(transmitted_visibility, 1.0, fade_amount)"));
     assert!(webgl.contains("step_count - 1.0; step_index >= 1.0"));
     assert!(webgl.contains("distance_to_light * (1.0 - step_index / step_count)"));
     assert!(webgl.contains("vec2 shadow_direction = normalize(ray);"));
     assert!(webgl.contains("max_distance - distance(source_position, ray_position),"));
     assert!(webgl.contains("distance_to_target_edge(ray_position, shadow_direction)"));
-    assert!(webgl.contains("shadow_visibility_from_blocker_distance(blocker_distance, shadow_reach)"));
+    assert!(webgl.contains("apply_occluder_transmission(previous_visibility, blocker_distance, shadow_reach)"));
     assert!(webgl.contains("float shadow_reach = distance_to_target_edge(blocker_position, -ray);"));
-    assert!(webgl.contains("shadow_visibility_from_blocker_distance(step_index, shadow_reach)"));
+    assert!(webgl.contains("apply_occluder_transmission(previous_visibility, step_index, shadow_reach)"));
     assert!(wgsl.contains("(visibility_0 + visibility_1 + visibility_2 + visibility_3) * 0.25"));
     assert!(webgl.contains("(visibility_0 + visibility_1 + visibility_2 + visibility_3) * 0.25"));
+}
+
+#[test]
+fn visibility_shaders_multiply_per_occluder_transmission_and_keep_coverage_separate() {
+    let wgsl = backend_source("wgpu/render/shaders/occlusion.wgsl");
+    let webgl = backend_source("web/lighting/occlusion.rs");
+
+    assert!(wgsl.contains("fn apply_occluder_transmission("));
+    assert!(wgsl.contains("let previous = textureSampleLevel(t_scene, s_scene, uv, 0.0);"));
+    assert!(wgsl.contains("let previous_visibility = previous.a;"));
+    assert!(wgsl.contains("let occlusion_amount = clamp(params.shadow_fade.y, 0.0, 1.0);"));
+    assert!(wgsl.contains("return previous_visibility * mix(transmitted_visibility, 1.0, fade_amount);"));
+    assert!(wgsl.contains("let coverage = select(0.0, 1.0, occluder_alpha(sample_position) >= 0.5);"));
+
+    assert!(webgl.contains("float apply_occluder_transmission("));
+    assert!(webgl.contains("vec4 previous = texture(u_scene, uv);"));
+    assert!(webgl.contains("float previous_visibility = previous.a;"));
+    assert!(webgl.contains("float occlusion_amount = clamp(u_occlusion, 0.0, 1.0);"));
+    assert!(webgl.contains("previous_visibility * mix(transmitted_visibility, 1.0, fade_amount)"));
+    assert!(webgl.contains("float coverage = step(0.5, occluder_alpha(sample_position));"));
 }
 
 #[test]

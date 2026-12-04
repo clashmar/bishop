@@ -1,5 +1,6 @@
 use crate::ecs::components::lights::LightingLayerScope;
 use crate::ecs::components::shape::Shape2D;
+use crate::ecs::reflect_field::{FieldInfo, Reflect, ReflectField};
 use bishop::types::Vec2;
 use ecs_component::ecs_component;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,8 @@ pub struct Occluder {
     pub source: OccluderSource,
     /// Selects the layers whose direct-light contributions this blocks.
     pub layer_scope: LightingLayerScope,
+    /// Fraction of the direct light this occluder blocks (0 transmits all, 1 blocks all).
+    pub occlusion: f32,
 }
 
 impl Default for Occluder {
@@ -22,13 +25,31 @@ impl Default for Occluder {
         Self {
             source: OccluderSource::default(),
             layer_scope: LightingLayerScope::default(),
+            occlusion: Self::OCCLUSION_MAX,
         }
     }
 }
 
+impl Reflect for Occluder {
+    fn fields(&mut self) -> Vec<FieldInfo<'_>> {
+        vec![f32::field_info(&mut self.occlusion, "occlusion")]
+    }
+}
+
 impl Occluder {
-    /// Validates geometry before it is collected for rendering.
+    /// Minimum occlusion amount.
+    pub const OCCLUSION_MIN: f32 = 0.0;
+    /// Maximum occlusion amount.
+    pub const OCCLUSION_MAX: f32 = 1.0;
+
+    /// Validates occlusion and geometry before collection for rendering.
     pub fn validate(&self) -> Result<(), OccluderValidationError> {
+        if !self.occlusion.is_finite()
+            || !(Self::OCCLUSION_MIN..=Self::OCCLUSION_MAX).contains(&self.occlusion)
+        {
+            return Err(OccluderValidationError::InvalidOcclusion);
+        }
+
         let OccluderSource::Geometry { shape, offset } = self.source else {
             return Ok(());
         };
@@ -48,6 +69,8 @@ impl Occluder {
 /// Identifies an invalid authored occluder geometry field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OccluderValidationError {
+    /// Occlusion must be finite and in the inclusive range 0..=1.
+    InvalidOcclusion,
     /// Geometry offsets must contain only finite values.
     NonFiniteOffset,
     /// Geometry dimensions must be finite and strictly positive.
@@ -57,6 +80,7 @@ pub enum OccluderValidationError {
 impl std::fmt::Display for OccluderValidationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let message = match self {
+            Self::InvalidOcclusion => "Occluder occlusion must be finite and in 0..=1",
             Self::NonFiniteOffset => "Occluder offsets must be finite",
             Self::InvalidDimensions => "Occluder dimensions must be finite and positive",
         };
@@ -101,6 +125,7 @@ mod tests {
     use super::{Occluder, OccluderSource};
     use crate::ecs::components::shape::Shape2D;
     use crate::ecs::component_registry::COMPONENTS;
+    use crate::ecs::reflect_field::Reflect;
     use crate::ecs::{comp_type_name, LightingLayerScope};
     use bishop::prelude::vec2;
 
@@ -110,6 +135,7 @@ mod tests {
 
         assert_eq!(occluder.source, OccluderSource::DisplayedVisualAlpha);
         assert_eq!(occluder.layer_scope, LightingLayerScope::OwningLayer);
+        assert_eq!(occluder.occlusion, Occluder::OCCLUSION_MAX);
     }
 
     #[test]
@@ -123,12 +149,62 @@ mod tests {
                 offset: vec2(-2.0, 4.0),
             },
             layer_scope: LightingLayerScope::AllVisibleLayers,
+            occlusion: 0.35,
         };
 
         let serialized = ron::to_string(&occluder).unwrap();
-        let restored: Occluder = ron::from_str(&serialized).unwrap();
+        let mut restored: Occluder = ron::from_str(&serialized).unwrap();
 
         assert_eq!(restored, occluder);
+        let fields = restored.fields();
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].name, "occlusion");
+    }
+
+    #[test]
+    fn occluder_when_occlusion_is_omitted_then_defaults_to_fully_opaque() -> Result<(), ron::Error> {
+        let occluder: Occluder = ron::from_str(
+            "(source: displayed_visual_alpha, layer_scope: owning_layer)",
+        )?;
+
+        assert_eq!(occluder.occlusion, Occluder::OCCLUSION_MAX);
+        Ok(())
+    }
+
+    #[test]
+    fn occluder_when_occlusion_is_valid_then_accepts_unit_interval() {
+        for occlusion in [
+            Occluder::OCCLUSION_MIN,
+            0.5,
+            Occluder::OCCLUSION_MAX,
+        ] {
+            let occluder = Occluder {
+                occlusion,
+                ..Occluder::default()
+            };
+            assert!(occluder.validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn occluder_when_occlusion_is_invalid_then_rejects_non_finite_and_out_of_range_values() {
+        use super::OccluderValidationError;
+
+        for occlusion in [
+            f32::NAN,
+            f32::INFINITY,
+            Occluder::OCCLUSION_MIN - 0.1,
+            Occluder::OCCLUSION_MAX + 0.1,
+        ] {
+            let occluder = Occluder {
+                occlusion,
+                ..Occluder::default()
+            };
+            assert_eq!(
+                occluder.validate(),
+                Err(OccluderValidationError::InvalidOcclusion),
+            );
+        }
     }
 
     #[test]
@@ -136,6 +212,7 @@ mod tests {
         let occluder = Occluder {
             source: OccluderSource::TileCell,
             layer_scope: LightingLayerScope::AllVisibleLayers,
+            ..Occluder::default()
         };
 
         let Ok(serialized) = ron::to_string(&occluder) else {

@@ -170,6 +170,7 @@ pub(crate) struct ContributionLightingPlan {
 pub(crate) struct RoutedOccluder {
     pub(crate) entity: Entity,
     pub(crate) owner_layer: RoomLayer,
+    pub(crate) occlusion: f32,
     pub(crate) source: OccluderRenderSource,
 }
 
@@ -343,6 +344,7 @@ pub(crate) fn route_occluders_to_lights(
                 .map(|occluder| RoutedOccluder {
                     entity: occluder.entity,
                     owner_layer: occluder.owner_layer,
+                    occlusion: occluder.occlusion,
                     source: occluder.source.clone(),
                 })
                 .collect();

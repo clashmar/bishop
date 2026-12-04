@@ -46,11 +46,13 @@ impl OcclusionMaskRenderer {
         encoder: &mut wgpu::CommandEncoder,
         quad: &FullscreenQuadRenderer,
         occluders: &BishopRenderTarget,
+        previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
+        occlusion: f32,
     ) {
         let mut uniforms = OcclusionUniforms {
             source: [0.0; 4],
@@ -60,7 +62,7 @@ impl OcclusionMaskRenderer {
                 .map(|bounds| [bounds.left(), bounds.top(), bounds.right(), bounds.bottom()])
                 .unwrap_or([0.0; 4]),
             pixel_grid_padding: [pixel_grid_cull_padding.max(0.0), 0.0, 0.0, 0.0],
-            shadow_fade: [shadow_fade_strength.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
+            shadow_fade: [shadow_fade_strength.clamp(0.0, 1.0), occlusion.clamp(0.0, 1.0), 0.0, 0.0],
             resolution: [destination.width() as f32, destination.height() as f32, 0.0, 0.0],
         };
         match geometry {
@@ -103,14 +105,14 @@ impl OcclusionMaskRenderer {
         queue.write_buffer(&self.pipeline.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
         let texture_group = self
             .pipeline
-            .create_texture_bind_group(device, occluders, occluders);
+            .create_texture_bind_group(device, previous_visibility, occluders);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("point_light_visibility_mask_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: destination.render_view(),
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                     store: wgpu::StoreOp::Store,
                 },
             })],

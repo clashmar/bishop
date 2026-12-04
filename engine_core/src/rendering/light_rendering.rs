@@ -279,7 +279,7 @@ where
     C: BishopContext,
     F: FnMut(
         &mut C,
-        &[RoutedOccluder],
+        &RoutedOccluder,
         LightPassGeometry,
     ) -> Result<Option<Rect>, String>,
 {
@@ -298,17 +298,16 @@ where
                 entity: light.entity,
                 kind: light.kind.source_kind(),
             })
-            .filter(|set| !set.occluders.is_empty())
+            .filter(|set| set.occluders.iter().any(|occluder| occluder.occlusion > 0.0))
         {
             match render_system.draw_visibility_mask(
                 ctx,
                 contribution,
+                &occlusion_set.occluders,
                 geometry,
                 pixel_grid_cull_padding(params),
                 light.shadow_fade_strength,
-                |ctx| {
-                    draw_occluders(ctx, &occlusion_set.occluders, geometry)
-                },
+                |ctx, occluder, geometry| draw_occluders(ctx, occluder, geometry),
             ) {
                 Ok(mask) => Some(mask),
                 Err(error) => {

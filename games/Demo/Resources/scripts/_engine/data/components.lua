@@ -107,6 +107,7 @@
 ---@class Occluder
 ---@field source table
 ---@field layer_scope table
+---@field occlusion number
 
 ---@alias Parent Entity
 

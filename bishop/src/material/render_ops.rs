@@ -163,14 +163,17 @@ pub trait RenderOps {
     /// `occluder_bounds` is screen-space; `None` means no occluders can block visibility.
     /// Bounds expand to retain snapped samples for pixelated lights.
     /// `shadow_fade_strength` is a 0..=1 fraction of the available shadow reach.
+    /// `occlusion` is a 0..=1 opacity applied by the current occluder mask.
     fn apply_light_visibility_mask(
         &mut self,
         occluders: &BishopRenderTarget,
+        previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
         geometry: LightPassGeometry,
         occluder_bounds: Option<Rect>,
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
+        occlusion: f32,
     ) -> Result<(), String>;
 
     /// Adds one direct light to a previously encoded illumination target.

@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use bishop::prelude::{
-    AmbientPassParams, BishopContext, Camera2D, Color, LightPassGeometry, Rect, Vec2, Vec3,
+    AmbientPassParams, BishopContext, Camera2D, Color, Rect, Vec2, Vec3,
 };
 use crate::assets::SpriteManager;
-use crate::ecs::{Ecs, Entity, LayerDoor, LightStyle, Shape2D};
+use crate::ecs::{Ecs, Entity, LayerDoor, LightStyle};
 use crate::game::GameCtxMut;
 use crate::rendering::helpers::{RoomVisibilityContext, world_rect_to_screen};
 use crate::rendering::lighting::{
@@ -22,11 +22,11 @@ use crate::rendering::room_layer_draw::{
 };
 #[cfg(test)]
 use crate::rendering::room_layer_draw::collect_interpolated_room_layer_maps;
-use crate::rendering::occlusion::OccluderRenderSource;
+use crate::rendering::occluder_draw::draw_occluder;
 use crate::rendering::light_rendering::{apply_routed_lights, prepare_routed_lights};
 use crate::rendering::room_layer_rendering::{
     ContributionLightingPlan, LayerLightingBuffer, RoomLightingContribution, RoutedGlow,
-    RoutedOccluder, build_room_lighting_plan, route_occluders_to_lights,
+    build_room_lighting_plan, route_occluders_to_lights,
 };
 use crate::tiles::{TileRegistry, draw_room_tile_placements};
 use crate::worlds::{LayerCompositionMode, RoomLayer, RoomLayers, RoomVariant};
@@ -409,112 +409,6 @@ impl RoomSceneDrawContext<'_, '_> {
         )
     }
 
-    fn draw_occluders<C: BishopContext>(
-        &mut self,
-        ctx: &mut C,
-        occluders: &[RoutedOccluder],
-        geometry: LightPassGeometry,
-    ) -> Result<Option<Rect>, String> {
-        ctx.set_camera(self.render_cam);
-        let mut occluder_bounds: Option<Rect> = None;
-        let light_bounds = match geometry {
-            LightPassGeometry::Point { center, radius, .. } => Rect::new(
-                center[0] - radius,
-                center[1] - radius,
-                radius * 2.0,
-                radius * 2.0,
-            ),
-            LightPassGeometry::Spot { origin, range, .. } => Rect::new(
-                origin[0] - range,
-                origin[1] - range,
-                range * 2.0,
-                range * 2.0,
-            ),
-            LightPassGeometry::Directional { .. } => {
-                Rect::new(0.0, 0.0, self.target_width, self.target_height)
-            }
-            LightPassGeometry::Area {
-                center,
-                width,
-                height,
-                range,
-                ..
-            } => {
-                let radius = range + (width * width + height * height).sqrt() * 0.5;
-                Rect::new(
-                    center[0] - radius,
-                    center[1] - radius,
-                    radius * 2.0,
-                    radius * 2.0,
-                )
-            }
-        };
-
-        for occluder in occluders {
-            let world_bounds = occluder
-                .source
-                .world_bounds()
-                .ok_or_else(|| "occluder has invalid render bounds".to_owned())?;
-            let Some(screen_bounds) = world_rect_to_screen(
-                self.render_cam,
-                world_bounds,
-                self.target_width,
-                self.target_height,
-            ) else {
-                continue;
-            };
-            if !screen_bounds.overlaps(&light_bounds) {
-                continue;
-            }
-
-            match &occluder.source {
-                OccluderRenderSource::Alpha {
-                    sprite_id,
-                    source_rect,
-                    destination,
-                    flip_x,
-                } => {
-                    if !draw_emission_mask(
-                        ctx,
-                        self.sprite_manager,
-                        *sprite_id,
-                        *source_rect,
-                        *destination,
-                        *flip_x,
-                    ) {
-                        return Err(format!(
-                            "alpha visual for occluder {:?} could not be drawn",
-                            occluder.entity,
-                        ));
-                    }
-                }
-                OccluderRenderSource::Geometry { shape, top_left } => {
-                    draw_solid_geometry(ctx, *shape, *top_left);
-                }
-                OccluderRenderSource::TileCell { bounds } => {
-                    ctx.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Color::WHITE);
-                }
-            }
-            let bounds = Rect::new(
-                screen_bounds.x - 1.0,
-                screen_bounds.y - 1.0,
-                screen_bounds.w + 2.0,
-                screen_bounds.h + 2.0,
-            );
-            occluder_bounds = Some(match occluder_bounds {
-                Some(existing) => {
-                    let left = existing.left().min(bounds.left());
-                    let top = existing.top().min(bounds.top());
-                    let right = existing.right().max(bounds.right());
-                    let bottom = existing.bottom().max(bounds.bottom());
-                    Rect::new(left, top, right - left, bottom - top)
-                }
-                None => bounds,
-            });
-        }
-
-        Ok(occluder_bounds)
-    }
 
     fn draw_door_ghosts<C: BishopContext>(&mut self, ctx: &mut C) {
         draw_layer_items(
@@ -531,33 +425,6 @@ impl RoomSceneDrawContext<'_, '_> {
     }
 }
 
-fn draw_solid_geometry<C: BishopContext>(ctx: &mut C, shape: Shape2D, top_left: Vec2) {
-    match shape {
-        Shape2D::Aabb { width, height } => {
-            ctx.draw_rectangle(top_left.x, top_left.y, width, height, Color::WHITE);
-        }
-        Shape2D::Circle { radius } => {
-            ctx.draw_circle(top_left.x + radius, top_left.y + radius, radius, Color::WHITE);
-        }
-        Shape2D::Capsule { radius, height } => {
-            ctx.draw_rectangle(
-                top_left.x,
-                top_left.y + radius,
-                radius * 2.0,
-                height,
-                Color::WHITE,
-            );
-            ctx.draw_circle(top_left.x + radius, top_left.y + radius, radius, Color::WHITE);
-            ctx.draw_circle(
-                top_left.x + radius,
-                top_left.y + radius + height,
-                radius,
-                Color::WHITE,
-            );
-        }
-        Shape2D::Point => {}
-    }
-}
 
 fn render_room_contributions<C: BishopContext>(
     ctx: &mut C,
@@ -594,7 +461,17 @@ fn render_room_contributions<C: BishopContext>(
             render_system,
             entry,
             illumination_source,
-            |ctx, occluders, params| room_draw.draw_occluders(ctx, occluders, params),
+            |ctx, occluder, geometry| {
+                draw_occluder(
+                    ctx,
+                    room_draw.sprite_manager,
+                    room_draw.render_cam,
+                    room_draw.target_width,
+                    room_draw.target_height,
+                    occluder,
+                    geometry,
+                )
+            },
         );
         if !lights_succeeded {
             lighting_succeeded = false;

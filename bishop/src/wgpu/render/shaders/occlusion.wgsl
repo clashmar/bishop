@@ -12,9 +12,15 @@ struct OcclusionUniforms {
 var<uniform> params: OcclusionUniforms;
 
 @group(2) @binding(0)
-var t_occluders: texture_2d<f32>;
+var t_scene: texture_2d<f32>;
 
 @group(2) @binding(1)
+var s_scene: sampler;
+
+@group(2) @binding(2)
+var t_occluders: texture_2d<f32>;
+
+@group(2) @binding(3)
 var s_occluders: sampler;
 
 fn occluder_alpha(position: vec2<f32>) -> f32 {
@@ -77,29 +83,35 @@ fn distance_to_target_edge(position: vec2<f32>, direction: vec2<f32>) -> f32 {
     return max(edge_distance, 0.0);
 }
 
-fn shadow_visibility_from_blocker_distance(
+fn apply_occluder_transmission(
+    previous_visibility: f32,
     blocker_distance: f32,
     shadow_reach: f32,
 ) -> f32 {
     let fade_strength = clamp(params.shadow_fade.x, 0.0, 1.0);
-    if fade_strength <= 0.0 {
-        return 0.0;
-    }
+    let occlusion_amount = clamp(params.shadow_fade.y, 0.0, 1.0);
+    let transmitted_visibility = 1.0 - occlusion_amount;
     let distance_fraction = clamp(blocker_distance / max(shadow_reach, 1.0), 0.0, 1.0);
-    return distance_fraction * fade_strength;
+    let fade_amount = distance_fraction * fade_strength;
+    return previous_visibility * mix(transmitted_visibility, 1.0, fade_amount);
 }
 
-fn visible_to_source(sample_position: vec2<f32>, source_position: vec2<f32>, max_distance: f32) -> f32 {
+fn visible_to_source(
+    sample_position: vec2<f32>,
+    source_position: vec2<f32>,
+    max_distance: f32,
+    previous_visibility: f32,
+) -> f32 {
     let ray = sample_position - source_position;
     let distance_to_source = length(ray);
     if distance_to_source <= 1.0 || distance_to_source >= max_distance {
-        return 1.0;
+        return previous_visibility;
     }
     if !segment_intersects_occluder_bounds(source_position, sample_position) {
-        return 1.0;
+        return previous_visibility;
     }
     if occluder_alpha(sample_position) >= 0.5 {
-        return 1.0;
+        return previous_visibility;
     }
 
     let step_count = ceil(distance_to_source);
@@ -116,22 +128,26 @@ fn visible_to_source(sample_position: vec2<f32>, source_position: vec2<f32>, max
                 max_distance - distance(source_position, ray_position),
                 distance_to_target_edge(ray_position, shadow_direction),
             );
-            return shadow_visibility_from_blocker_distance(blocker_distance, shadow_reach);
+            return apply_occluder_transmission(previous_visibility, blocker_distance, shadow_reach);
         }
         step_index -= 1.0;
     }
-    return 1.0;
+    return previous_visibility;
 }
 
-fn visible_to_directional(sample_position: vec2<f32>, direction: vec2<f32>) -> f32 {
+fn visible_to_directional(
+    sample_position: vec2<f32>,
+    direction: vec2<f32>,
+    previous_visibility: f32,
+) -> f32 {
     if occluder_alpha(sample_position) >= 0.5 {
-        return 1.0;
+        return previous_visibility;
     }
     let ray = -normalize(direction);
     let distance_to_edge = distance_to_target_edge(sample_position, ray);
     let edge_position = sample_position + ray * distance_to_edge;
     if !segment_intersects_occluder_bounds(sample_position, edge_position) {
-        return 1.0;
+        return previous_visibility;
     }
     let step_count = ceil(distance_to_edge);
     var step_index = 1.0;
@@ -142,11 +158,11 @@ fn visible_to_directional(sample_position: vec2<f32>, direction: vec2<f32>) -> f
         let blocker_position = sample_position + ray * step_index;
         if occluder_alpha(blocker_position) >= 0.5 {
             let shadow_reach = distance_to_target_edge(blocker_position, -ray);
-            return shadow_visibility_from_blocker_distance(step_index, shadow_reach);
+            return apply_occluder_transmission(previous_visibility, step_index, shadow_reach);
         }
         step_index += 1.0;
     }
-    return 1.0;
+    return previous_visibility;
 }
 
 fn area_sample_position(index: u32) -> vec2<f32> {
@@ -213,24 +229,29 @@ fn outside_light_bounds(sample_position: vec2<f32>) -> bool {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    let resolution = max(params.resolution.xy, vec2<f32>(1.0));
     let sample_position = in.position.xy;
-    if outside_light_bounds(sample_position) {
-        return vec4<f32>(0.0, 1.0, 1.0, 1.0);
-    }
+    let uv = sample_position / resolution;
+    let previous = textureSampleLevel(t_scene, s_scene, uv, 0.0);
+    let previous_visibility = previous.a;
     let coverage = select(0.0, 1.0, occluder_alpha(sample_position) >= 0.5);
+    let combined_coverage = max(previous.r, coverage);
+    if outside_light_bounds(sample_position) {
+        return vec4<f32>(combined_coverage, previous_visibility, previous_visibility, previous_visibility);
+    }
     let kind = i32(params.shape.w);
     if kind == 2 {
-        let visibility = visible_to_directional(sample_position, params.direction_angles.xy);
-        return vec4<f32>(coverage, visibility, visibility, visibility);
+        let visibility = visible_to_directional(sample_position, params.direction_angles.xy, previous_visibility);
+        return vec4<f32>(combined_coverage, visibility, visibility, visibility);
     }
     if kind == 3 {
-        let visibility_0 = visible_to_source(sample_position, area_sample_position(0u), params.source.z);
-        let visibility_1 = visible_to_source(sample_position, area_sample_position(1u), params.source.z);
-        let visibility_2 = visible_to_source(sample_position, area_sample_position(2u), params.source.z);
-        let visibility_3 = visible_to_source(sample_position, area_sample_position(3u), params.source.z);
+        let visibility_0 = visible_to_source(sample_position, area_sample_position(0u), params.source.z, previous_visibility);
+        let visibility_1 = visible_to_source(sample_position, area_sample_position(1u), params.source.z, previous_visibility);
+        let visibility_2 = visible_to_source(sample_position, area_sample_position(2u), params.source.z, previous_visibility);
+        let visibility_3 = visible_to_source(sample_position, area_sample_position(3u), params.source.z, previous_visibility);
         let visibility = (visibility_0 + visibility_1 + visibility_2 + visibility_3) * 0.25;
-        return vec4<f32>(coverage, visibility, visibility, visibility);
+        return vec4<f32>(combined_coverage, visibility, visibility, visibility);
     }
-    let visibility = visible_to_source(sample_position, params.source.xy, params.source.z);
-    return vec4<f32>(coverage, visibility, visibility, visibility);
+    let visibility = visible_to_source(sample_position, params.source.xy, params.source.z, previous_visibility);
+    return vec4<f32>(combined_coverage, visibility, visibility, visibility);
 }
