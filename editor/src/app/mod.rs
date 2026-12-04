@@ -9,6 +9,7 @@ pub mod sub_editor;
 pub use control::camera_controller::EditorCameraController;
 pub use sub_editor::SubEditor;
 
+use crate::animation_controller::AnimationControllerEditor;
 use crate::app::audio::default_audio_manager;
 use crate::app::control::escape;
 use crate::canvas::grid_shader::GridRenderer;
@@ -32,6 +33,7 @@ use crate::storage::web_preview::LocalPreview;
 use crate::with_panel_manager;
 use crate::world::world_editor::WorldEditor;
 use bishop::prelude::*;
+use engine_core::animation::controller::AnimationControllerId;
 use engine_core::audio::{AudioManager};
 use engine_core::controls::{Controls};
 use engine_core::ecs::*;
@@ -54,6 +56,7 @@ pub enum EditorMode {
     World(WorldId),
     Room(RoomId),
     Prefab(PrefabId),
+    AnimationController(AnimationControllerId),
     Menu,
 }
 
@@ -66,6 +69,7 @@ pub struct Editor {
     pub room_editor: RoomEditor,
     pub prefab_editor: Option<PrefabEditor>,
     pub prefab_stage: Option<PrefabStage>,
+    pub(crate) animation_controller_editor: AnimationControllerEditor,
     pub menu_editor: MenuEditor,
     pub camera: Camera2D,
     pub cur_world_id: Option<WorldId>,
@@ -101,6 +105,7 @@ impl Default for Editor {
             room_editor: RoomEditor::new(),
             prefab_editor: None,
             prefab_stage: None,
+            animation_controller_editor: AnimationControllerEditor::default(),
             menu_editor: MenuEditor::new(),
             cur_world_id: None,
             cur_room_id: None,
@@ -258,6 +263,11 @@ impl Editor {
                     && escape::escape_available_for_editor()
                     && !input_is_focused()
                 {
+                    self.navigate_back(ctx);
+                }
+            }
+            EditorMode::AnimationController(_) => {
+                if escape::escape_available_for_editor() && !input_is_focused() {
                     self.navigate_back(ctx);
                 }
             }
@@ -466,6 +476,9 @@ impl Editor {
                     });
                 }
             }
+            EditorMode::AnimationController(_) => {
+                self.animation_controller_editor.draw(ctx);
+            }
             EditorMode::Game(GameEditorSubmode::Worlds) => {
                 self.game_editor.draw_worlds_view(ctx, &mut self.camera, &mut self.game);
                 if let Some(submode) = self.game_editor.take_requested_submode() {
@@ -573,6 +586,7 @@ impl Editor {
             EditorMode::Game(_) => &self.game_editor,
             EditorMode::World(_) => &self.world_editor,
             EditorMode::Room(_) => &self.room_editor,
+            EditorMode::AnimationController(_) => &self.animation_controller_editor,
         }
     }
 

@@ -10,6 +10,7 @@ use crate::gui::modals::{
 use crate::editor_global::push_command;
 use crate::Editor;
 use bishop::prelude::*;
+use engine_core::animation::controller::AnimationControllerId;
 use engine_core::assets::*;
 use engine_core::constants::extensions;
 use engine_core::ecs::*;
@@ -250,8 +251,14 @@ pub(super) fn handle_pending_action(
             None
         }
         Some(PendingResourceAction::Open(path)) => {
-            if let ResourceOpenResult::PrefabTransition(prefab_id) = open_resource(&path, editor) {
-                editor.enter_prefab_transition(ctx, prefab_id);
+            match open_resource(&path, editor) {
+                ResourceOpenResult::PrefabTransition(prefab_id) => {
+                    editor.enter_prefab_transition(ctx, prefab_id);
+                }
+                ResourceOpenResult::AnimationControllerTransition(controller_id) => {
+                    let _ = editor.open_animation_controller(controller_id);
+                }
+                ResourceOpenResult::Handled => {}
             }
             None
         }
@@ -299,9 +306,26 @@ pub(super) fn handle_pending_action(
 pub(crate) enum ResourceOpenResult {
     Handled,
     PrefabTransition(PrefabId),
+    AnimationControllerTransition(AnimationControllerId),
 }
 
 pub(crate) fn open_resource(path: &std::path::Path, editor: &mut Editor) -> ResourceOpenResult {
+    if path
+        .extension()
+        .is_some_and(|ext| ext == extensions::ANIMATOR)
+    {
+        if let Some(AssetKey::AnimationController(controller_id)) =
+            editor.game.asset_registry.key_for_full_path(path)
+        {
+            return ResourceOpenResult::AnimationControllerTransition(controller_id);
+        }
+        editor.toast = Some(Toast::new(
+            "Register this animation controller in Resources before opening it",
+            3.0,
+        ));
+        return ResourceOpenResult::Handled;
+    }
+
     if path
         .extension()
         .is_some_and(|ext| ext == extensions::PREFAB)

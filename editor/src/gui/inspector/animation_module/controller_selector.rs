@@ -144,20 +144,35 @@ pub(super) fn draw(
         }
     }
 
-    let create_label = "Create";
-    let clear_label = "Clear";
     let button_y = dropdown_y + MARGIN + ACTION_GAP;
     let button_gap = layout::WIDGET_PADDING;
-    let button_width = (content_right - content_x - button_gap) / 2.0;
-    let create_rect = Rect::new(content_x, button_y, button_width, ACTION_BUTTON_HEIGHT);
-    let clear_rect = Rect::new(
+    let button_width = (content_right - content_x - button_gap * 2.0) / 3.0;
+    let open_rect = Rect::new(content_x, button_y, button_width, ACTION_BUTTON_HEIGHT);
+    let create_rect = Rect::new(
         content_x + button_width + button_gap,
         button_y,
         button_width,
         ACTION_BUTTON_HEIGHT,
     );
+    let clear_rect = Rect::new(
+        content_x + (button_width + button_gap) * 2.0,
+        button_y,
+        button_width,
+        ACTION_BUTTON_HEIGHT,
+    );
 
-    if Button::new(create_rect, create_label)
+    if Button::new(open_rect, "Open")
+        .interaction_id(module.open_controller_id)
+        .suppressed(blocked)
+        .blocked(animation.controller.is_none())
+        .show(ctx)
+    {
+        if let Some(controller_id) = animation.controller {
+            queue_controller_open(controller_id);
+        }
+    }
+
+    if Button::new(create_rect, "Create")
         .interaction_id(module.create_controller_id)
         .suppressed(blocked)
         .show(ctx)
@@ -169,7 +184,7 @@ pub(super) fn draw(
         });
     }
 
-    if Button::new(clear_rect, clear_label)
+    if Button::new(clear_rect, "Clear")
         .interaction_id(module.clear_controller_id)
         .suppressed(blocked)
         .blocked(animation.controller.is_none())
@@ -220,6 +235,12 @@ pub(crate) fn open_requested_prompt(editor: &mut Editor, ctx: &WgpuContext) {
 
     crate::gui::modals::animation_controller_create::set_target(target);
     AnimationControllerCreateModal.open(editor, ctx);
+}
+
+pub(super) fn queue_controller_open(controller_id: AnimationControllerId) {
+    push_editor_action(move |editor| {
+        let _ = editor.open_animation_controller(controller_id);
+    });
 }
 
 pub(super) fn assignment_command(

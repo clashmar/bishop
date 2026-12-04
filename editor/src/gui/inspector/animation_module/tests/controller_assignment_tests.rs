@@ -1,14 +1,15 @@
 use super::super::controller_selector::{
-    assignment_command, controller_file_name, create_controller_command,
+    assignment_command, controller_file_name, create_controller_command, queue_controller_open,
 };
 use crate::app::EditorMode;
 use crate::commands::editor_command_manager::EditorCommand;
 use crate::commands::scene::UpdateComponentCmd;
-use crate::editor_global::with_editor;
+use crate::editor_global::{apply_pending_editor_actions, with_editor};
 use crate::test_utils::setup_editor;
 use engine_core::animation::controller::{
-    AnimationControllerDiagnostic, AnimationControllerId, AnimationControllerRuntime,
-    AnimationStateId, ControllerPlayback,
+    AnimationController, AnimationControllerDiagnostic, AnimationControllerId,
+    AnimationControllerRuntime, AnimationState, AnimationStateId, ControllerNodePosition,
+    ControllerPlayback,
 };
 use engine_core::animation::{ClipDef, ClipId};
 use engine_core::assets::{AssetKey, AssetKind, AssetRegistry};
@@ -17,6 +18,7 @@ use engine_core::storage::path_utils::resources_folder_current;
 use engine_core::ecs::{Animation, Entity, SpriteId};
 use engine_core::worlds::RoomId;
 use std::fs;
+use std::io;
 use std::path::PathBuf;
 
 fn animation_with_runtime() -> Animation {
@@ -271,4 +273,56 @@ fn animation_controller_assignment_create_rejects_existing_file_before_queueing(
         .expect("existing controller file should be written");
 
     assert!(controller_file_name("Existing", &AssetRegistry::default()).is_err());
+}
+
+#[test]
+fn animation_controller_workspace_inspector_open_enters_assigned_controller() -> io::Result<()> {
+    let _context = setup_editor("animation_controller_workspace_inspector_open");
+    let controller_id = AnimationControllerId(99);
+    let controller = AnimationController {
+        entry_state: AnimationStateId(1),
+        any_state_position: ControllerNodePosition::default(),
+        states: vec![AnimationState {
+            id: AnimationStateId(1),
+            name: "Idle".to_owned(),
+            clip: ClipId::Idle,
+            playback: ControllerPlayback::Loop,
+            position: ControllerNodePosition::default(),
+        }],
+        transitions: Vec::new(),
+    };
+    let file_name = format!("inspector.{}", extensions::ANIMATOR);
+
+    with_editor(|editor| -> io::Result<()> {
+        editor
+            .game
+            .asset_registry
+            .register_asset_relative_path(controller_id, &file_name)?;
+        let path = resources_folder_current()
+            .join(AssetRegistry::asset_folder(AssetKind::AnimationController))
+            .join(&file_name);
+        let parent = path
+            .parent()
+            .ok_or_else(|| io::Error::other("controller path has no parent directory"))?;
+        fs::create_dir_all(parent)?;
+        let contents = ron::to_string(&controller).map_err(io::Error::other)?;
+        fs::write(&path, contents)?;
+        Ok(())
+    })?;
+
+    queue_controller_open(controller_id);
+    apply_pending_editor_actions();
+
+    with_editor(|editor| {
+        assert_eq!(editor.mode, EditorMode::AnimationController(controller_id));
+        assert_eq!(
+            editor
+                .animation_controller_editor
+                .document
+                .as_ref()
+                .map(|document| document.controller_id()),
+            Some(controller_id)
+        );
+    });
+    Ok(())
 }

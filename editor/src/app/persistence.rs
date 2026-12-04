@@ -142,6 +142,11 @@ impl Editor {
     }
 
     pub fn save(&mut self) {
+        if matches!(self.mode, EditorMode::AnimationController(_)) {
+            self.save_active_animation_controller();
+            return;
+        }
+
         if matches!(self.mode, EditorMode::Prefab(_)) {
             self.save_active_prefab();
             return;

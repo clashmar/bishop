@@ -1,0 +1,160 @@
+mod document;
+
+#[cfg(test)]
+mod tests;
+
+use crate::app::{Editor, EditorMode, SubEditor};
+use crate::game::GameEditorSubmode;
+use bishop::prelude::{Camera2D, Rect, WgpuContext};
+use engine_core::animation::controller::AnimationControllerId;
+use engine_core::assets::AssetKey;
+use engine_core::logging::omni_error;
+use engine_core::storage::path_utils::resources_folder_current;
+use engine_core::ui::Toast;
+use std::io::{self, ErrorKind};
+
+pub(crate) use document::AnimationControllerDocument;
+
+/// Owns the open controller document and the editor mode to return to.
+pub(crate) struct AnimationControllerEditor {
+    pub(crate) document: Option<AnimationControllerDocument>,
+    pub(crate) return_mode: Option<EditorMode>,
+    return_camera: Option<Camera2D>,
+    active_rects: Vec<Rect>,
+}
+
+impl AnimationControllerEditor {
+    fn new() -> Self {
+        Self {
+            document: None,
+            return_mode: None,
+            return_camera: None,
+            active_rects: Vec::new(),
+        }
+    }
+
+    fn enter(
+        &mut self,
+        document: AnimationControllerDocument,
+        return_mode: EditorMode,
+        return_camera: Camera2D,
+    ) {
+        self.document = Some(document);
+        self.return_mode = Some(return_mode);
+        self.return_camera = Some(return_camera);
+    }
+
+    fn leave(&mut self) -> Option<(EditorMode, Camera2D)> {
+        self.document = None;
+        Some((self.return_mode.take()?, self.return_camera.take()?))
+    }
+
+    pub(crate) fn draw(&mut self, _ctx: &mut WgpuContext) {
+        // The graph canvas is drawn by the controller workspace implementation in the next phase.
+    }
+}
+
+impl SubEditor for AnimationControllerEditor {
+    fn active_rects(&self) -> &[Rect] {
+        &self.active_rects
+    }
+}
+
+impl Default for AnimationControllerEditor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Editor {
+    /// Loads a registered controller and switches to its dedicated workspace.
+    pub(crate) fn open_animation_controller(
+        &mut self,
+        controller_id: AnimationControllerId,
+    ) -> io::Result<()> {
+        let Some(record) = self
+            .game
+            .asset_registry
+            .record(AssetKey::AnimationController(controller_id))
+        else {
+            let error = io::Error::new(
+                ErrorKind::NotFound,
+                format!("Animation controller {} is not registered", controller_id.0),
+            );
+            self.toast = Some(Toast::new(error.to_string(), 3.0));
+            return Err(error);
+        };
+        let resource_path = resources_folder_current().join(&record.path);
+        let document = match AnimationControllerDocument::load(controller_id, resource_path) {
+            Ok(document) => document,
+            Err(error) => {
+                self.toast = Some(Toast::new(
+                    format!("Could not open animation controller: {error}"),
+                    3.0,
+                ));
+                return Err(error);
+            }
+        };
+
+        let already_in_controller = matches!(self.mode, EditorMode::AnimationController(_));
+        let (return_mode, return_camera) = if already_in_controller {
+            (
+                self.animation_controller_editor
+                    .return_mode
+                    .unwrap_or(EditorMode::Game(GameEditorSubmode::Worlds)),
+                self.animation_controller_editor
+                    .return_camera
+                    .clone()
+                    .unwrap_or_else(|| self.camera.clone()),
+            )
+        } else {
+            (self.mode, self.camera.clone())
+        };
+        self.animation_controller_editor
+            .enter(document, return_mode, return_camera);
+        self.mode = EditorMode::AnimationController(controller_id);
+        Ok(())
+    }
+
+    /// Closes the controller workspace and restores the editor mode it replaced.
+    pub(crate) fn exit_animation_controller_mode(&mut self) {
+        if !matches!(self.mode, EditorMode::AnimationController(_)) {
+            return;
+        }
+
+        if let Some((return_mode, return_camera)) = self.animation_controller_editor.leave() {
+            self.mode = return_mode;
+            self.camera = return_camera;
+        } else {
+            self.mode = EditorMode::Game(GameEditorSubmode::Worlds);
+        }
+    }
+
+    /// Saves the active animation controller document.
+    pub(crate) fn save_active_animation_controller(&mut self) {
+        let EditorMode::AnimationController(controller_id) = self.mode else {
+            return;
+        };
+        let Some(document) = self.animation_controller_editor.document.as_ref() else {
+            self.toast = Some(Toast::new("No animation controller is open", 3.0));
+            return;
+        };
+        if document.controller_id() != controller_id {
+            self.toast = Some(Toast::new(
+                "The open animation controller does not match the active workspace",
+                3.0,
+            ));
+            return;
+        }
+        match document.save() {
+            Ok(()) => self.toast = Some(Toast::new("Saved", 2.5)),
+            Err(error) => {
+                omni_error!("Could not save animation controller: {error}");
+                self.toast = Some(Toast::new(
+                    format!("Could not save animation controller: {error}"),
+                    3.0,
+                ));
+            }
+        }
+    }
+}

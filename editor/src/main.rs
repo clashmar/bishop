@@ -12,6 +12,7 @@ use engine_core::storage::*;
 use widgets::*;
 
 mod app;
+mod animation_controller;
 mod canvas;
 mod commands;
 mod editor_assets;

@@ -161,7 +161,12 @@ impl EditorAction {
                 matches!(editor_mode, EditorMode::Game(GameEditorSubmode::Worlds))
             }
             EditorAction::Save => !matches!(editor_mode, EditorMode::Prefab(BLANK_PREFAB_ID)),
-            EditorAction::SaveAs => !matches!(editor_mode, EditorMode::Prefab(BLANK_PREFAB_ID)),
+            EditorAction::SaveAs => {
+                !matches!(
+                    editor_mode,
+                    EditorMode::Prefab(BLANK_PREFAB_ID) | EditorMode::AnimationController(_)
+                )
+            }
             EditorAction::ViewInspectorPanel => {
                 matches!(
                     editor_mode,
@@ -417,7 +422,8 @@ pub(crate) fn back_action_for_mode(editor_mode: EditorMode) -> Option<EditorActi
         | EditorMode::Room(_)
         | EditorMode::World(_)
         | EditorMode::Menu
-        | EditorMode::Prefab(_) => Some(EditorAction::NavigateBack),
+        | EditorMode::Prefab(_)
+        | EditorMode::AnimationController(_) => Some(EditorAction::NavigateBack),
         EditorMode::Game(GameEditorSubmode::Worlds) => None,
     }
 }
@@ -432,6 +438,11 @@ fn file_actions_for_mode(editor_mode: EditorMode) -> Vec<EditorAction> {
 
     if !matches!(editor_mode, EditorMode::Prefab(BLANK_PREFAB_ID)) {
         actions.insert(2, EditorAction::Save);
+    }
+    if !matches!(
+        editor_mode,
+        EditorMode::Prefab(BLANK_PREFAB_ID) | EditorMode::AnimationController(_)
+    ) {
         actions.insert(3, EditorAction::SaveAs);
     }
 

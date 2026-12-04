@@ -62,6 +62,7 @@ pub struct AnimationModule {
     prev_frame_id: WidgetId,
     next_frame_id: WidgetId,
     controller_dropdown_id: WidgetId,
+    open_controller_id: WidgetId,
     create_controller_id: WidgetId,
     clear_controller_id: WidgetId,
 }

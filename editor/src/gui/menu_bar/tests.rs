@@ -1,6 +1,7 @@
 use super::*;
 use crate::game::GameEditorSubmode;
 use crate::prefab::BLANK_PREFAB_ID;
+use engine_core::animation::controller::AnimationControllerId;
 use engine_core::prefab::PrefabId;
 use engine_core::worlds::*;
 
@@ -142,6 +143,19 @@ fn back_action_is_available_for_room_world_menu_and_prefab_modes() {
 #[test]
 fn game_mode_has_no_back_action() {
     assert_eq!(back_action_for_mode(game_mode()), None);
+}
+
+#[test]
+fn controller_workspace_exposes_save_and_back_without_game_save_as() {
+    let mode = EditorMode::AnimationController(AnimationControllerId(5));
+    let file_actions = file_actions_for_mode(mode);
+
+    assert_eq!(back_action_for_mode(mode), Some(EditorAction::NavigateBack));
+    assert!(EditorAction::Save.is_available_in(mode));
+    assert!(!EditorAction::SaveAs.is_available_in(mode));
+    assert!(!EditorAction::ViewInspectorPanel.is_available_in(mode));
+    assert!(file_actions.contains(&EditorAction::Save));
+    assert!(!file_actions.contains(&EditorAction::SaveAs));
 }
 
 #[test]

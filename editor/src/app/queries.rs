@@ -1,6 +1,7 @@
 use crate::app::{Editor, EditorMode};
 use crate::game::GameEditorSubmode;
 use crate::storage::game_io::list_game_names;
+use engine_core::assets::AssetKey;
 use engine_core::ecs::*;
 use engine_core::ui::Toast;
 use engine_core::worlds::*;
@@ -27,6 +28,13 @@ impl Editor {
                 .as_ref()
                 .map(|editor| editor.prefab_name.clone())
                 .unwrap_or_else(|| "Prefab".to_string()),
+            EditorMode::AnimationController(controller_id) => self
+                .game
+                .asset_registry
+                .record(AssetKey::AnimationController(controller_id))
+                .and_then(|record| record.path.file_stem())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "Animation Controller".to_string()),
             EditorMode::Menu => "Menu Editor".to_string(),
         }
     }
