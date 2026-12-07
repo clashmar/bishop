@@ -1,13 +1,26 @@
+mod canvas;
 mod document;
+mod geometry;
+mod interaction;
+pub(crate) mod inspector;
 
 #[cfg(test)]
 mod tests;
 
+use self::interaction::GraphInteraction;
 use crate::app::{Editor, EditorMode, SubEditor};
+use crate::canvas::grid_shader::GridRenderer;
 use crate::game::GameEditorSubmode;
+use crate::gui::gui_constants::inspector as inspector_metrics;
+use crate::gui::inspector::shell::Inspector;
+use crate::gui::menu_bar::draw_top_panel_full;
+use crate::shared::input::canvas_blocked_by_global_ui;
+use crate::shared::scene_ui::inspector::InspectorContext;
 use bishop::prelude::{Camera2D, Rect, WgpuContext};
+use bishop::Input;
 use engine_core::animation::controller::AnimationControllerId;
 use engine_core::assets::AssetKey;
+use engine_core::game::Game;
 use engine_core::logging::omni_error;
 use engine_core::storage::path_utils::resources_folder_current;
 use engine_core::ui::Toast;
@@ -21,6 +34,8 @@ pub(crate) struct AnimationControllerEditor {
     pub(crate) return_mode: Option<EditorMode>,
     return_camera: Option<Camera2D>,
     active_rects: Vec<Rect>,
+    interaction: GraphInteraction,
+    inspector: Inspector,
 }
 
 impl AnimationControllerEditor {
@@ -30,6 +45,8 @@ impl AnimationControllerEditor {
             return_mode: None,
             return_camera: None,
             active_rects: Vec::new(),
+            interaction: GraphInteraction::default(),
+            inspector: Inspector::new(),
         }
     }
 
@@ -42,21 +59,90 @@ impl AnimationControllerEditor {
         self.document = Some(document);
         self.return_mode = Some(return_mode);
         self.return_camera = Some(return_camera);
+        self.interaction.open_document();
     }
 
     fn leave(&mut self) -> Option<(EditorMode, Camera2D)> {
         self.document = None;
+        self.interaction.close_document();
         Some((self.return_mode.take()?, self.return_camera.take()?))
     }
 
-    pub(crate) fn draw(&mut self, _ctx: &mut WgpuContext) {
-        // The graph canvas is drawn by the controller workspace implementation in the next phase.
+    pub(crate) fn update(
+        &mut self,
+        ctx: &WgpuContext,
+        camera: &mut Camera2D,
+        ui_blocked: bool,
+    ) {
+        let Some(document) = self.document.as_ref() else {
+            return;
+        };
+        self.interaction
+            .update(ctx, camera, &document.controller, ui_blocked);
+    }
+
+    pub(crate) fn draw(
+        &mut self,
+        ctx: &mut WgpuContext,
+        camera: &mut Camera2D,
+        grid_renderer: Option<&GridRenderer>,
+    ) {
+        let Some(document) = self.document.as_ref() else {
+            return;
+        };
+        canvas::draw(
+            ctx,
+            &document.controller,
+            camera,
+            grid_renderer,
+            &self.interaction,
+        );
+    }
+
+    pub(crate) fn draw_workspace_chrome(&mut self, ctx: &mut WgpuContext, game: &mut Game) {
+        let Some(document) = self.document.as_ref() else {
+            return;
+        };
+        self.active_rects.clear();
+        self.active_rects.push(draw_top_panel_full(ctx));
+        self.inspector.set_rect(Rect::new(
+            ctx.screen_width() - inspector_metrics::WIDTH,
+            0.0,
+            inspector_metrics::WIDTH,
+            ctx.screen_height(),
+        ));
+        let inspector_context = InspectorContext {
+            command_mode: EditorMode::AnimationController(document.controller_id()),
+            show_linked_prefab_metadata: false,
+            copy_selection_handled_by_host: false,
+            hide_room_only_components: false,
+            selected_create_parent: None,
+            game_name: None,
+            start_world_id: None,
+            game_default_font: None,
+            event_tags: Vec::new(),
+            room_zone_tool_active: false,
+            room_zones_visible: false,
+        };
+        self.inspector.select_animation_controller();
+        let mut game_ctx = game.ctx_mut();
+        self.inspector
+            .draw_active_pane(ctx, &mut game_ctx, &inspector_context);
     }
 }
 
 impl SubEditor for AnimationControllerEditor {
     fn active_rects(&self) -> &[Rect] {
         &self.active_rects
+    }
+
+    fn should_block_canvas(&self, ctx: &WgpuContext) -> bool {
+        let mouse_screen = ctx.mouse_position().into();
+        self.active_rects
+            .iter()
+            .any(|rect| rect.contains(mouse_screen))
+            || self.inspector.is_mouse_over(ctx)
+            || canvas_blocked_by_global_ui(ctx)
     }
 }
 

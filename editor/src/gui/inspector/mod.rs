@@ -23,3 +23,6 @@ pub mod world_exit_module;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "tests/controller_pane_layout_tests.rs"]
+mod controller_pane_layout_tests;

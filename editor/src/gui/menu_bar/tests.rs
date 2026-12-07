@@ -153,7 +153,7 @@ fn controller_workspace_exposes_save_and_back_without_game_save_as() {
     assert_eq!(back_action_for_mode(mode), Some(EditorAction::NavigateBack));
     assert!(EditorAction::Save.is_available_in(mode));
     assert!(!EditorAction::SaveAs.is_available_in(mode));
-    assert!(!EditorAction::ViewInspectorPanel.is_available_in(mode));
+    assert!(EditorAction::ViewInspectorPanel.is_available_in(mode));
     assert!(file_actions.contains(&EditorAction::Save));
     assert!(!file_actions.contains(&EditorAction::SaveAs));
 }
@@ -170,6 +170,14 @@ fn inspector_toggle_action_is_available_in_inspector_modes_only() {
 #[test]
 fn room_mode_view_menu_contains_inspector_toggle() {
     let actions = view_actions_for_mode(EditorMode::Room(RoomId(1)));
+
+    assert!(actions.contains(&EditorAction::ViewInspectorPanel));
+}
+
+#[test]
+fn animation_controller_mode_view_menu_contains_inspector_toggle() {
+    let mode = EditorMode::AnimationController(AnimationControllerId(5));
+    let actions = view_actions_for_mode(mode);
 
     assert!(actions.contains(&EditorAction::ViewInspectorPanel));
 }

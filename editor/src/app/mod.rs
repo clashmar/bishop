@@ -267,6 +267,8 @@ impl Editor {
                 }
             }
             EditorMode::AnimationController(_) => {
+                self.animation_controller_editor
+                    .update(ctx, &mut self.camera, ui_blocked);
                 if escape::escape_available_for_editor() && !input_is_focused() {
                     self.navigate_back(ctx);
                 }
@@ -477,7 +479,8 @@ impl Editor {
                 }
             }
             EditorMode::AnimationController(_) => {
-                self.animation_controller_editor.draw(ctx);
+                self.animation_controller_editor
+                    .draw(ctx, &mut self.camera, self.grid_renderer.as_ref());
             }
             EditorMode::Game(GameEditorSubmode::Worlds) => {
                 self.game_editor.draw_worlds_view(ctx, &mut self.camera, &mut self.game);
@@ -557,6 +560,11 @@ impl Editor {
                 ctx,
             );
             ctx.set_default_camera();
+
+            if matches!(self.mode, EditorMode::AnimationController(_)) {
+                self.animation_controller_editor
+                    .draw_workspace_chrome(ctx, &mut self.game);
+            }
 
             // Draw all panels
             with_panel_manager(|panel_manager| {

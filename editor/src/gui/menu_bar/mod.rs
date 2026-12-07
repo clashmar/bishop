@@ -174,6 +174,7 @@ impl EditorAction {
                         | EditorMode::World(_)
                         | EditorMode::Room(_)
                         | EditorMode::Prefab(_)
+                        | EditorMode::AnimationController(_)
                 )
             }
             EditorAction::ViewHierarchyPanel => {
