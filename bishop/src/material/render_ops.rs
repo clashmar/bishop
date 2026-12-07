@@ -164,6 +164,7 @@ pub trait RenderOps {
     /// Bounds expand to retain snapped samples for pixelated lights.
     /// `shadow_fade_strength` is a 0..=1 fraction of the available shadow reach.
     /// `occlusion` is a 0..=1 opacity applied by the current occluder mask.
+    /// `self_shadow_receiver` enables self-shadowing for a displayed visual-alpha occluder.
     fn apply_light_visibility_mask(
         &mut self,
         occluders: &BishopRenderTarget,
@@ -174,6 +175,7 @@ pub trait RenderOps {
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
         occlusion: f32,
+        self_shadow_receiver: bool,
     ) -> Result<(), String>;
 
     /// Adds one direct light to a previously encoded illumination target.

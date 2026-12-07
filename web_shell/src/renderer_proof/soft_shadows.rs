@@ -5,7 +5,6 @@ use bishop::web::{WebContext, WebRenderTarget};
 
 use super::pixel_luminance;
 
-
 fn verify_per_occluder_transmission(
     context: &mut WebContext,
     first_coverage: &WebRenderTarget,
@@ -26,6 +25,7 @@ fn verify_per_occluder_transmission(
         0.0,
         0.0,
         0.5,
+        false,
     )?;
 
     let second_coverage = context.create_drawable_render_target(120, 32);
@@ -43,6 +43,7 @@ fn verify_per_occluder_transmission(
         0.0,
         0.0,
         0.5,
+        false,
     )?;
 
     let first_visibility = context.read_render_target_pixel(&first_half, 88, 16)?[3];
@@ -52,6 +53,67 @@ fn verify_per_occluder_transmission(
     {
         return Err(format!(
             "per-occluder transmission did not multiply independently: one half={first_visibility}, two halves={two_visibility}"
+        ));
+    }
+    Ok(())
+}
+
+fn verify_visual_occluder_depth_weighted_self_shadow(context: &mut WebContext) -> Result<(), String> {
+    let coverage = context.create_drawable_render_target(120, 32);
+    context.begin_render_to_target(&coverage);
+    context.clear_background(Color::TRANSPARENT);
+    context.draw_rectangle(43.0, 4.0, 27.0, 24.0, Color::WHITE);
+    context.end_render_to_target();
+
+    let geometry = LightPassGeometry::Point {
+        center: [16.0, 16.0],
+        radius: 100.0,
+        attenuation: 1.0,
+    };
+    let initial = initial_visibility(context, 120, 32);
+    let self_shadowed = context.create_drawable_render_target(120, 32);
+    context.apply_light_visibility_mask(
+        &coverage,
+        &initial,
+        &self_shadowed,
+        geometry,
+        Some(Rect::new(43.0, 4.0, 27.0, 24.0)),
+        0.0,
+        0.0,
+        1.0,
+        true,
+    )?;
+
+    let caster_only = context.create_drawable_render_target(120, 32);
+    context.apply_light_visibility_mask(
+        &coverage,
+        &initial,
+        &caster_only,
+        geometry,
+        Some(Rect::new(43.0, 4.0, 27.0, 24.0)),
+        0.0,
+        0.0,
+        1.0,
+        false,
+    )?;
+
+    let near_edge = context.read_render_target_pixel(&self_shadowed, 44, 16)?;
+    let interior = context.read_render_target_pixel(&self_shadowed, 56, 16)?;
+    let deep_interior = context.read_render_target_pixel(&self_shadowed, 68, 16)?;
+    let caster_pixel = context.read_render_target_pixel(&caster_only, 68, 16)?;
+    let external_shadow = context.read_render_target_pixel(&self_shadowed, 90, 16)?;
+    let unshadowed_side = context.read_render_target_pixel(&self_shadowed, 30, 16)?;
+    if near_edge[3] < 220
+        || !(96..=180).contains(&interior[3])
+        || deep_interior[3] > 64
+        || interior[3] <= deep_interior[3].saturating_add(64)
+        || caster_pixel[3] < 240
+        || external_shadow[3] > 16
+        || unshadowed_side[3] < 240
+        || deep_interior[0] < 240
+    {
+        return Err(format!(
+            "depth-weighted visual occluder self-shadow proof failed: near-edge={near_edge:?}, interior={interior:?}, deep-interior={deep_interior:?}, caster-only={caster_pixel:?}, external={external_shadow:?}, unshadowed-side={unshadowed_side:?}"
         ));
     }
     Ok(())
@@ -111,6 +173,7 @@ pub(super) fn verify(
     ];
 
     verify_per_occluder_transmission(context, coverage)?;
+    verify_visual_occluder_depth_weighted_self_shadow(context)?;
 
     for (kind, geometry) in cases {
         let previous_visibility = initial_visibility(context, 120, 32);
@@ -134,6 +197,7 @@ pub(super) fn verify(
             0.0,
             0.0,
             1.0,
+            false,
         )?;
 
         let params = LightPassParams {
@@ -299,6 +363,7 @@ fn verify_shadow_fade_strength(
             0.0,
             0.0,
             1.0,
+            false,
         )?;
         context.apply_light_visibility_mask(
             coverage,
@@ -309,6 +374,7 @@ fn verify_shadow_fade_strength(
             0.0,
             0.5,
             1.0,
+            false,
         )?;
         context.apply_light_visibility_mask(
             coverage,
@@ -319,6 +385,7 @@ fn verify_shadow_fade_strength(
             0.0,
             1.0,
             1.0,
+            false,
         )?;
 
         let params = LightPassParams {

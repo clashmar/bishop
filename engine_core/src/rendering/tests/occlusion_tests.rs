@@ -74,7 +74,10 @@ fn visible_alpha_occluder_resolves_current_proxy_frame_and_interpolated_position
             ..Default::default()
         })
         .with(PlayerProxy)
-        .with(Occluder::default())
+        .with(Occluder {
+            self_shadow: true,
+            ..Occluder::default()
+        })
         .with_current_room_layer(room_id, RoomLayer::Front)
         .finish();
 
@@ -95,6 +98,7 @@ fn visible_alpha_occluder_resolves_current_proxy_frame_and_interpolated_position
 
     assert_eq!(occluders.len(), 1);
     assert_eq!(occluders[0].entity, proxy);
+    assert!(occluders[0].self_shadow);
     assert_eq!(occluders[0].source, OccluderRenderSource::Alpha {
         sprite_id: SpriteId(17),
         source_rect: Rect::new(16.0, 12.0, 8.0, 12.0),
@@ -148,6 +152,7 @@ fn geometry_occluder_uses_entity_pivot_and_world_offset() {
             },
             layer_scope: LightingLayerScope::AllVisibleLayers,
             occlusion: 0.35,
+            self_shadow: true,
         })
         .with_current_room_layer(room_id, RoomLayer::Front)
         .finish();
@@ -157,6 +162,7 @@ fn geometry_occluder_uses_entity_pivot_and_world_offset() {
     assert_eq!(occluders.len(), 1);
     assert_eq!(occluders[0].entity, entity);
     assert_eq!(occluders[0].occlusion, 0.35);
+    assert!(occluders[0].self_shadow);
     assert_eq!(occluders[0].source, OccluderRenderSource::Geometry {
         shape: crate::ecs::Shape2D::Aabb {
             width: 20.0,

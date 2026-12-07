@@ -108,6 +108,7 @@ pub(super) fn render(
         0.0,
         0.0,
         1.0,
+        false,
     )?;
     context.apply_light_pass(
         &illumination,

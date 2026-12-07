@@ -2,7 +2,7 @@ use super::{
     ContributionLightingPlan, LightSourceId, LightSourceKind, RoutedLight, RoutedLightKind,
     build_room_lighting_plan, route_occluders_to_lights,
 };
-use crate::ecs::{Ecs, Entity, LightSettings, LightingLayerScope, ShadowSettings};
+use crate::ecs::{Ecs, Entity, LightSettings, LightingLayerScope, ShadowSettings, Shape2D, SpriteId};
 use crate::rendering::occlusion::{CollectedOccluder, OccluderRenderSource};
 use crate::worlds::RoomLayer;
 use bishop::prelude::{Rect, Vec2};
@@ -41,12 +41,14 @@ fn routed_occluder(
     entity: Entity,
     owner_layer: RoomLayer,
     scope: LightingLayerScope,
+    self_shadow: bool,
 ) -> CollectedOccluder {
     CollectedOccluder {
         entity,
         owner_layer,
         scope,
         occlusion: 0.35,
+        self_shadow,
         source: OccluderRenderSource::TileCell {
             bounds: Rect::new(0.0, 0.0, 16.0, 16.0),
         },
@@ -55,6 +57,78 @@ fn routed_occluder(
 
 fn light_entities(plan: &ContributionLightingPlan) -> Vec<Entity> {
     plan.lights.iter().map(|light| light.entity).collect()
+}
+
+#[test]
+fn self_shadow_receiver_is_enabled_only_for_displayed_alpha_occluders() {
+    let mut ecs = Ecs::default();
+    let light_entity = new_entity(&mut ecs);
+    let alpha_entity = new_entity(&mut ecs);
+    let tile_entity = new_entity(&mut ecs);
+    let geometry_entity = new_entity(&mut ecs);
+    let light = routed_light(
+        light_entity,
+        RoomLayer::Front,
+        LightingLayerScope::OwningLayer,
+        0.0,
+        RoutedLightKind::Point {
+            center: Vec2::new(8.0, 8.0),
+            radius: 32.0,
+            attenuation: 1.0,
+        },
+    );
+    let occluders = [
+        CollectedOccluder {
+            entity: alpha_entity,
+            owner_layer: RoomLayer::Front,
+            scope: LightingLayerScope::OwningLayer,
+            occlusion: 1.0,
+            self_shadow: true,
+            source: OccluderRenderSource::Alpha {
+                sprite_id: SpriteId(1),
+                source_rect: Rect::new(0.0, 0.0, 8.0, 8.0),
+                destination: Rect::new(0.0, 0.0, 8.0, 8.0),
+                flip_x: false,
+            },
+        },
+        CollectedOccluder {
+            entity: tile_entity,
+            owner_layer: RoomLayer::Front,
+            scope: LightingLayerScope::OwningLayer,
+            occlusion: 1.0,
+            self_shadow: true,
+            source: OccluderRenderSource::TileCell {
+                bounds: Rect::new(16.0, 0.0, 8.0, 8.0),
+            },
+        },
+        CollectedOccluder {
+            entity: geometry_entity,
+            owner_layer: RoomLayer::Front,
+            scope: LightingLayerScope::OwningLayer,
+            occlusion: 1.0,
+            self_shadow: true,
+            source: OccluderRenderSource::Geometry {
+                shape: Shape2D::Aabb {
+                    width: 8.0,
+                    height: 8.0,
+                },
+                top_left: Vec2::new(32.0, 0.0),
+            },
+        },
+    ];
+    let visible_layers = [RoomLayer::Front];
+    let mut plan = build_room_lighting_plan(&visible_layers, &[light], &[], false);
+    route_occluders_to_lights(&mut plan, &visible_layers, &occluders);
+
+    let routed = plan[0]
+        .occluders_for_light(LightSourceId {
+            entity: light_entity,
+            kind: LightSourceKind::Point,
+        });
+    assert_eq!(routed.len(), 3);
+    assert!(routed[0].self_shadow_receiver);
+    assert!(!routed[1].self_shadow_receiver);
+    assert!(!routed[2].self_shadow_receiver);
 }
 
 #[test]
@@ -120,16 +194,19 @@ fn routed_light_kinds_keep_deterministic_layer_and_occluder_associations() {
             new_entity(&mut ecs),
             RoomLayer::Back,
             LightingLayerScope::OwningLayer,
+            false,
         ),
         routed_occluder(
             new_entity(&mut ecs),
             RoomLayer::Back,
             LightingLayerScope::AllVisibleLayers,
+            true,
         ),
         routed_occluder(
             new_entity(&mut ecs),
             RoomLayer::Front,
             LightingLayerScope::OwningLayer,
+            false,
         ),
     ];
     let mut plan = build_room_lighting_plan(&visible_layers, &lights, &[], false);
@@ -168,6 +245,17 @@ fn routed_light_kinds_keep_deterministic_layer_and_occluder_associations() {
             .expect("every routed source has an occlusion set");
         assert_eq!(set.softness, softness);
         assert!(set.occluders.iter().all(|occluder| occluder.occlusion == 0.35));
+        for routed in &set.occluders {
+            let source = occluders
+                .iter()
+                .find(|occluder| occluder.entity == routed.entity)
+                .expect("routed occluder should have an authored source");
+            assert_eq!(
+                routed.self_shadow_receiver,
+                source.self_shadow
+                    && matches!(&source.source, OccluderRenderSource::Alpha { .. }),
+            );
+        }
         assert_eq!(
             set.occluders
                 .iter()

@@ -20,6 +20,7 @@ uniform vec4 u_occluder_bounds;
 uniform float u_pixel_grid_padding;
 uniform float u_shadow_fade_strength;
 uniform float u_occlusion;
+uniform float u_self_shadow;
 out vec4 out_color;
 vec2 screen_to_uv(vec2 position) {
     return vec2(position.x / u_resolution.x, 1.0 - position.y / u_resolution.y);
@@ -85,6 +86,17 @@ float apply_occluder_transmission(float previous_visibility, float blocker_dista
     float fade_amount = distance_fraction * fade_strength;
     return previous_visibility * mix(transmitted_visibility, 1.0, fade_amount);
 }
+float apply_self_shadow_depth(
+    float previous_visibility,
+    float contiguous_coverage_distance,
+    vec2 shadow_direction
+) {
+    vec2 bounds_size = max(u_occluder_bounds.zw - u_occluder_bounds.xy, vec2(1.0));
+    float self_shadow_depth = max(dot(bounds_size, abs(shadow_direction)), 1.0);
+    float self_shadow_amount = smoothstep(0.0, self_shadow_depth, contiguous_coverage_distance);
+    float occlusion_amount = clamp(u_occlusion, 0.0, 1.0);
+    return previous_visibility * (1.0 - occlusion_amount * self_shadow_amount);
+}
 float visible_to_source(vec2 sample_position, vec2 source_position, float max_distance, float previous_visibility) {
     vec2 ray = sample_position - source_position;
     float distance_to_light = length(ray);
@@ -94,14 +106,24 @@ float visible_to_source(vec2 sample_position, vec2 source_position, float max_di
     if (!segment_intersects_occluder_bounds(source_position, sample_position)) {
         return previous_visibility;
     }
-    if (occluder_alpha(sample_position) >= 0.5) {
+    bool receiver_is_covered = occluder_alpha(sample_position) >= 0.5;
+    if (receiver_is_covered && u_self_shadow < 0.5) {
         return previous_visibility;
     }
+    bool has_left_receiver_coverage = !receiver_is_covered;
+    float contiguous_coverage_distance = 0.0;
     float step_count = ceil(distance_to_light);
     vec2 shadow_direction = normalize(ray);
     for (float step_index = step_count - 1.0; step_index >= 1.0; step_index -= 1.0) {
         vec2 ray_position = source_position + ray * (step_index / step_count);
-        if (occluder_alpha(ray_position) >= 0.5) {
+        bool ray_position_is_covered = occluder_alpha(ray_position) >= 0.5;
+        if (!has_left_receiver_coverage) {
+            if (ray_position_is_covered) {
+                contiguous_coverage_distance += distance_to_light / step_count;
+            } else {
+                has_left_receiver_coverage = true;
+            }
+        } else if (ray_position_is_covered) {
             float blocker_distance = distance_to_light * (1.0 - step_index / step_count);
             float shadow_reach = min(
                 max_distance - distance(source_position, ray_position),
@@ -110,12 +132,18 @@ float visible_to_source(vec2 sample_position, vec2 source_position, float max_di
             return apply_occluder_transmission(previous_visibility, blocker_distance, shadow_reach);
         }
     }
+    if (receiver_is_covered) {
+        return apply_self_shadow_depth(previous_visibility, contiguous_coverage_distance, shadow_direction);
+    }
     return previous_visibility;
 }
 float visible_to_directional(vec2 sample_position, vec2 direction, float previous_visibility) {
-    if (occluder_alpha(sample_position) >= 0.5) {
+    bool receiver_is_covered = occluder_alpha(sample_position) >= 0.5;
+    if (receiver_is_covered && u_self_shadow < 0.5) {
         return previous_visibility;
     }
+    bool has_left_receiver_coverage = !receiver_is_covered;
+    float contiguous_coverage_distance = 0.0;
     vec2 ray = -normalize(direction);
     float distance_to_edge = distance_to_target_edge(sample_position, ray);
     vec2 edge_position = sample_position + ray * distance_to_edge;
@@ -125,10 +153,20 @@ float visible_to_directional(vec2 sample_position, vec2 direction, float previou
     float step_count = ceil(distance_to_edge);
     for (float step_index = 1.0; step_index < step_count; step_index += 1.0) {
         vec2 blocker_position = sample_position + ray * step_index;
-        if (occluder_alpha(blocker_position) >= 0.5) {
+        bool blocker_is_covered = occluder_alpha(blocker_position) >= 0.5;
+        if (!has_left_receiver_coverage) {
+            if (blocker_is_covered) {
+                contiguous_coverage_distance += 1.0;
+            } else {
+                has_left_receiver_coverage = true;
+            }
+        } else if (blocker_is_covered) {
             float shadow_reach = distance_to_target_edge(blocker_position, -ray);
             return apply_occluder_transmission(previous_visibility, step_index, shadow_reach);
         }
+    }
+    if (receiver_is_covered) {
+        return apply_self_shadow_depth(previous_visibility, contiguous_coverage_distance, ray);
     }
     return previous_visibility;
 }
@@ -235,6 +273,7 @@ pub(super) struct OcclusionMaskRenderer {
     pixel_grid_padding: glow::UniformLocation,
     shadow_fade_strength: glow::UniformLocation,
     occlusion: glow::UniformLocation,
+    self_shadow: glow::UniformLocation,
 }
 
 impl OcclusionMaskRenderer {
@@ -254,6 +293,7 @@ impl OcclusionMaskRenderer {
                 gl.get_uniform_location(program, "u_pixel_grid_padding"),
                 gl.get_uniform_location(program, "u_shadow_fade_strength"),
                 gl.get_uniform_location(program, "u_occlusion"),
+                gl.get_uniform_location(program, "u_self_shadow"),
             )
         };
         let (
@@ -267,6 +307,7 @@ impl OcclusionMaskRenderer {
             Some(pixel_grid_padding),
             Some(shadow_fade_strength),
             Some(occlusion),
+            Some(self_shadow),
         ) = locations else {
             unsafe { gl.delete_program(program) };
             return Err("WebGL2 occlusion shader is missing required uniforms".to_owned());
@@ -284,6 +325,7 @@ impl OcclusionMaskRenderer {
             pixel_grid_padding,
             shadow_fade_strength,
             occlusion,
+            self_shadow,
         })
     }
 
@@ -298,6 +340,7 @@ impl OcclusionMaskRenderer {
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
         occlusion: f32,
+        self_shadow_receiver: bool,
     ) -> Result<(), String> {
         let (source, shape, direction_angles) = match geometry {
             LightPassGeometry::Point { center, radius, .. } => (
@@ -353,6 +396,10 @@ impl OcclusionMaskRenderer {
             |gl, width, height| unsafe {
                 gl.uniform_2_f32(Some(&self.resolution), width as f32, height as f32);
                 gl.uniform_1_f32(Some(&self.occlusion), occlusion.clamp(0.0, 1.0));
+                gl.uniform_1_f32(
+                    Some(&self.self_shadow),
+                    if self_shadow_receiver { 1.0 } else { 0.0 },
+                );
                 gl.uniform_4_f32(Some(&self.source), source[0], source[1], source[2], source[3]);
                 gl.uniform_4_f32(Some(&self.shape), shape[0], shape[1], shape[2], shape[3]);
                 gl.uniform_4_f32(

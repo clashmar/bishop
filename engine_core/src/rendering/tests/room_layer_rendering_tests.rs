@@ -34,6 +34,7 @@ fn routed_occluder(
         owner_layer,
         scope,
         occlusion: 0.35,
+        self_shadow: false,
         source: OccluderRenderSource::TileCell {
             bounds: Rect::new(0.0, 0.0, 16.0, 16.0),
         },

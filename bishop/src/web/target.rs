@@ -293,6 +293,7 @@ impl RenderOps for WebContext {
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
         occlusion: f32,
+        self_shadow_receiver: bool,
     ) -> Result<(), String> {
         WebContext::apply_light_visibility_mask(
             self,
@@ -304,6 +305,7 @@ impl RenderOps for WebContext {
             pixel_grid_cull_padding,
             shadow_fade_strength,
             occlusion,
+            self_shadow_receiver,
         )
     }
 

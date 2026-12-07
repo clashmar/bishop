@@ -14,6 +14,7 @@ pub(crate) struct CollectedOccluder {
     pub(crate) owner_layer: RoomLayer,
     pub(crate) scope: LightingLayerScope,
     pub(crate) occlusion: f32,
+    pub(crate) self_shadow: bool,
     pub(crate) source: OccluderRenderSource,
 }
 
@@ -113,6 +114,7 @@ pub(crate) fn collect_occluder(
         owner_layer,
         scope: occluder.layer_scope,
         occlusion: occluder.occlusion,
+        self_shadow: occluder.self_shadow,
         source,
     })
 }

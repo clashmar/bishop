@@ -820,6 +820,7 @@ impl WgpuContext {
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
         occlusion: f32,
+        self_shadow_receiver: bool,
     ) -> Result<(), String> {
         validate_visibility_mask_targets(occluders, previous_visibility, destination)?;
         self.flush_if_needed();
@@ -839,6 +840,7 @@ impl WgpuContext {
             pixel_grid_cull_padding,
             shadow_fade_strength,
             occlusion,
+            self_shadow_receiver,
         );
         self.graphics.queue.submit(std::iter::once(encoder.finish()));
         Ok(())

@@ -45,7 +45,7 @@ fn occlusion_shader_emits_bounded_hard_visibility_from_binary_alpha() {
     assert!(appears_before(
         occlusion,
         "if !segment_intersects_occluder_bounds(source_position, sample_position)",
-        "if occluder_alpha(sample_position) >= 0.5",
+        "let receiver_is_covered = occluder_alpha(sample_position) >= 0.5;",
     ));
     assert!(occlusion.contains("occluder_alpha(sample_position) >= 0.5"));
     assert!(occlusion.contains("params.pixel_grid_padding.x"));
@@ -67,7 +67,7 @@ fn occlusion_shader_emits_bounded_hard_visibility_from_binary_alpha() {
     assert!(appears_before(
         &webgl_occlusion,
         "if (!segment_intersects_occluder_bounds(source_position, sample_position))",
-        "if (occluder_alpha(sample_position) >= 0.5)",
+        "bool receiver_is_covered = occluder_alpha(sample_position) >= 0.5;",
     ));
     assert!(appears_before(
         &webgl_occlusion,
@@ -172,7 +172,7 @@ fn directional_light_is_uniform_and_casts_target_bounded_parallel_shadows_on_bot
 }
 
 #[test]
-fn directional_visibility_keeps_covered_receiver_pixels_lit_on_both_backends() {
+fn directional_visibility_tracks_contiguous_depth_for_enabled_self_receivers() {
     let wgsl = include_str!("../shaders/occlusion.wgsl");
     let webgl = backend_source("web/lighting/occlusion.rs");
     let wgsl_directional = wgsl
@@ -186,20 +186,30 @@ fn directional_visibility_keeps_covered_receiver_pixels_lit_on_both_backends() {
 
     assert!(appears_before(
         wgsl_directional,
-        "if occluder_alpha(sample_position) >= 0.5",
+        "if receiver_is_covered && params.shadow_fade.z < 0.5",
         "let ray = -normalize(direction)",
     ));
-    assert!(wgsl_directional.contains(
-        "if occluder_alpha(sample_position) >= 0.5 {\n        return previous_visibility;\n    }"
-    ));
+    assert!(wgsl_directional.contains("var has_left_receiver_coverage = !receiver_is_covered;"));
+    assert!(wgsl_directional.contains("contiguous_coverage_distance += 1.0;"));
     assert!(appears_before(
         webgl_directional,
-        "if (occluder_alpha(sample_position) >= 0.5)",
+        "if (receiver_is_covered && u_self_shadow < 0.5)",
         "vec2 ray = -normalize(direction)",
     ));
-    assert!(webgl_directional.contains(
-        "if (occluder_alpha(sample_position) >= 0.5) {\n        return previous_visibility;\n    }"
-    ));
+    assert!(webgl_directional.contains("bool has_left_receiver_coverage = !receiver_is_covered;"));
+    assert!(webgl_directional.contains("contiguous_coverage_distance += 1.0;"));
+}
+
+#[test]
+fn visibility_shaders_depth_weight_contiguous_self_shadowing_on_both_backends() {
+    let wgsl = backend_source("wgpu/render/shaders/occlusion.wgsl");
+    let webgl = backend_source("web/lighting/occlusion.rs");
+
+    for source in [wgsl.as_str(), webgl.as_str()] {
+        assert!(source.contains("contiguous_coverage_distance"));
+        assert!(source.contains("self_shadow_depth"));
+        assert!(source.contains("smoothstep"));
+    }
 }
 
 #[test]

@@ -96,6 +96,21 @@ fn apply_occluder_transmission(
     return previous_visibility * mix(transmitted_visibility, 1.0, fade_amount);
 }
 
+fn apply_self_shadow_depth(
+    previous_visibility: f32,
+    contiguous_coverage_distance: f32,
+    shadow_direction: vec2<f32>,
+) -> f32 {
+    let bounds_size = max(
+        params.occluder_bounds.zw - params.occluder_bounds.xy,
+        vec2<f32>(1.0),
+    );
+    let self_shadow_depth = max(dot(bounds_size, abs(shadow_direction)), 1.0);
+    let self_shadow_amount = smoothstep(0.0, self_shadow_depth, contiguous_coverage_distance);
+    let occlusion_amount = clamp(params.shadow_fade.y, 0.0, 1.0);
+    return previous_visibility * (1.0 - occlusion_amount * self_shadow_amount);
+}
+
 fn visible_to_source(
     sample_position: vec2<f32>,
     source_position: vec2<f32>,
@@ -110,10 +125,13 @@ fn visible_to_source(
     if !segment_intersects_occluder_bounds(source_position, sample_position) {
         return previous_visibility;
     }
-    if occluder_alpha(sample_position) >= 0.5 {
+    let receiver_is_covered = occluder_alpha(sample_position) >= 0.5;
+    if receiver_is_covered && params.shadow_fade.z < 0.5 {
         return previous_visibility;
     }
 
+    var has_left_receiver_coverage = !receiver_is_covered;
+    var contiguous_coverage_distance = 0.0;
     let step_count = ceil(distance_to_source);
     let shadow_direction = normalize(ray);
     var step_index = step_count - 1.0;
@@ -122,7 +140,14 @@ fn visible_to_source(
             break;
         }
         let ray_position = source_position + ray * (step_index / step_count);
-        if occluder_alpha(ray_position) >= 0.5 {
+        let ray_position_is_covered = occluder_alpha(ray_position) >= 0.5;
+        if !has_left_receiver_coverage {
+            if ray_position_is_covered {
+                contiguous_coverage_distance += distance_to_source / step_count;
+            } else {
+                has_left_receiver_coverage = true;
+            }
+        } else if ray_position_is_covered {
             let blocker_distance = distance_to_source * (1.0 - step_index / step_count);
             let shadow_reach = min(
                 max_distance - distance(source_position, ray_position),
@@ -132,6 +157,13 @@ fn visible_to_source(
         }
         step_index -= 1.0;
     }
+    if receiver_is_covered {
+        return apply_self_shadow_depth(
+            previous_visibility,
+            contiguous_coverage_distance,
+            shadow_direction,
+        );
+    }
     return previous_visibility;
 }
 
@@ -140,9 +172,12 @@ fn visible_to_directional(
     direction: vec2<f32>,
     previous_visibility: f32,
 ) -> f32 {
-    if occluder_alpha(sample_position) >= 0.5 {
+    let receiver_is_covered = occluder_alpha(sample_position) >= 0.5;
+    if receiver_is_covered && params.shadow_fade.z < 0.5 {
         return previous_visibility;
     }
+    var has_left_receiver_coverage = !receiver_is_covered;
+    var contiguous_coverage_distance = 0.0;
     let ray = -normalize(direction);
     let distance_to_edge = distance_to_target_edge(sample_position, ray);
     let edge_position = sample_position + ray * distance_to_edge;
@@ -156,11 +191,21 @@ fn visible_to_directional(
             break;
         }
         let blocker_position = sample_position + ray * step_index;
-        if occluder_alpha(blocker_position) >= 0.5 {
+        let blocker_is_covered = occluder_alpha(blocker_position) >= 0.5;
+        if !has_left_receiver_coverage {
+            if blocker_is_covered {
+                contiguous_coverage_distance += 1.0;
+            } else {
+                has_left_receiver_coverage = true;
+            }
+        } else if blocker_is_covered {
             let shadow_reach = distance_to_target_edge(blocker_position, -ray);
             return apply_occluder_transmission(previous_visibility, step_index, shadow_reach);
         }
         step_index += 1.0;
+    }
+    if receiver_is_covered {
+        return apply_self_shadow_depth(previous_visibility, contiguous_coverage_distance, ray);
     }
     return previous_visibility;
 }

@@ -311,6 +311,7 @@ impl RenderOps for WgpuContext {
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
         occlusion: f32,
+        self_shadow_receiver: bool,
     ) -> Result<(), String> {
         WgpuContext::apply_light_visibility_mask(
             self,
@@ -322,6 +323,7 @@ impl RenderOps for WgpuContext {
             pixel_grid_cull_padding,
             shadow_fade_strength,
             occlusion,
+            self_shadow_receiver,
         )
     }
 

@@ -171,6 +171,7 @@ pub(crate) struct RoutedOccluder {
     pub(crate) entity: Entity,
     pub(crate) owner_layer: RoomLayer,
     pub(crate) occlusion: f32,
+    pub(crate) self_shadow_receiver: bool,
     pub(crate) source: OccluderRenderSource,
 }
 
@@ -345,6 +346,8 @@ pub(crate) fn route_occluders_to_lights(
                     entity: occluder.entity,
                     owner_layer: occluder.owner_layer,
                     occlusion: occluder.occlusion,
+                    self_shadow_receiver: occluder.self_shadow
+                        && matches!(&occluder.source, OccluderRenderSource::Alpha { .. }),
                     source: occluder.source.clone(),
                 })
                 .collect();

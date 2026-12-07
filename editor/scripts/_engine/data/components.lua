@@ -108,6 +108,7 @@
 ---@field source table
 ---@field layer_scope table
 ---@field occlusion number
+---@field self_shadow boolean
 
 ---@alias Parent Entity
 

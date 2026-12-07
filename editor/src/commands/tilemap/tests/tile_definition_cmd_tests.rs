@@ -205,6 +205,7 @@ fn tile_definition_commands_when_updated_then_undo_and_redo_preserve_tile_occlud
         source: OccluderSource::TileCell,
         layer_scope: LightingLayerScope::AllVisibleLayers,
         occlusion: 1.0,
+        self_shadow: false,
     };
     let expected_occluder = tile_definition_component_snapshot(occluder);
     let (tile_id, before, after) = with_editor(|editor| {

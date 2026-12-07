@@ -128,6 +128,7 @@ fn game_save_load_when_tile_registry_exists_then_loaded_registry_preserves_next_
         source: OccluderSource::TileCell,
         layer_scope: LightingLayerScope::AllVisibleLayers,
         occlusion: 1.0,
+        self_shadow: false,
     };
     let expected_occluder = tile_definition_component_snapshot(occluder);
     let tile_id = game.tile_registry.insert(TileDef {

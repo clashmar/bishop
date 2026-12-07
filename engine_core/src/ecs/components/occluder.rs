@@ -18,6 +18,8 @@ pub struct Occluder {
     pub layer_scope: LightingLayerScope,
     /// Fraction of the direct light this occluder blocks (0 transmits all, 1 blocks all).
     pub occlusion: f32,
+    /// Whether a displayed visual-alpha occluder may receive its own shadow.
+    pub self_shadow: bool,
 }
 
 impl Default for Occluder {
@@ -26,13 +28,17 @@ impl Default for Occluder {
             source: OccluderSource::default(),
             layer_scope: LightingLayerScope::default(),
             occlusion: Self::OCCLUSION_MAX,
+            self_shadow: false,
         }
     }
 }
 
 impl Reflect for Occluder {
     fn fields(&mut self) -> Vec<FieldInfo<'_>> {
-        vec![f32::field_info(&mut self.occlusion, "occlusion")]
+        vec![
+            f32::field_info(&mut self.occlusion, "occlusion"),
+            bool::field_info(&mut self.self_shadow, "self_shadow"),
+        ]
     }
 }
 
@@ -136,6 +142,22 @@ mod tests {
         assert_eq!(occluder.source, OccluderSource::DisplayedVisualAlpha);
         assert_eq!(occluder.layer_scope, LightingLayerScope::OwningLayer);
         assert_eq!(occluder.occlusion, Occluder::OCCLUSION_MAX);
+        assert!(!occluder.self_shadow);
+    }
+
+    #[test]
+    fn occluder_when_self_shadow_is_enabled_then_serializes_and_reflects_setting() {
+        let occluder = Occluder {
+            self_shadow: true,
+            ..Occluder::default()
+        };
+        let serialized = ron::to_string(&occluder).unwrap();
+        let mut restored: Occluder = ron::from_str(&serialized).unwrap();
+
+        assert!(restored.self_shadow);
+        let fields = restored.fields();
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[1].name, "self_shadow");
     }
 
     #[test]
@@ -150,6 +172,7 @@ mod tests {
             },
             layer_scope: LightingLayerScope::AllVisibleLayers,
             occlusion: 0.35,
+            self_shadow: false,
         };
 
         let serialized = ron::to_string(&occluder).unwrap();
@@ -157,8 +180,9 @@ mod tests {
 
         assert_eq!(restored, occluder);
         let fields = restored.fields();
-        assert_eq!(fields.len(), 1);
+        assert_eq!(fields.len(), 2);
         assert_eq!(fields[0].name, "occlusion");
+        assert_eq!(fields[1].name, "self_shadow");
     }
 
     #[test]
@@ -168,6 +192,7 @@ mod tests {
         )?;
 
         assert_eq!(occluder.occlusion, Occluder::OCCLUSION_MAX);
+        assert!(!occluder.self_shadow);
         Ok(())
     }
 

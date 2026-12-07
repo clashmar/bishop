@@ -13,7 +13,10 @@ use engine_core::ecs::{
     ShapeDimension, TilePlacement,
 };
 use engine_core::game::GameCtxMut;
-use widgets::{Button, Dropdown, NumberInput, Slider, SliderState, Widget, WidgetId};
+use widgets::{
+    Button, Checkbox, Dropdown, NumberInput, Slider, SliderState, Widget, WidgetId,
+    constants::layout,
+};
 
 use crate::editor_assets::assets::{move_icon, refresh_icon};
 use crate::gui::inspector::collider_module::default_collider_for_reset;
@@ -57,6 +60,7 @@ const SHAPE_OPTIONS: [Shape2D; 3] = [
 struct VisibleControls {
     geometry: bool,
     dimension_rows: usize,
+    self_shadow: bool,
 }
 
 /// Edits authored point-light occlusion settings for one entity.
@@ -102,7 +106,9 @@ impl InspectorModule for OccluderModule {
 
     fn body_layout(&self) -> InspectorBodyLayout {
         let controls = self.controls.get();
-        let rows = 3 + usize::from(controls.geometry) * (1 + controls.dimension_rows + 2);
+        let rows = 3
+            + usize::from(controls.self_shadow)
+            + usize::from(controls.geometry) * (1 + controls.dimension_rows + 2);
         InspectorBodyLayout::new()
             .top_padding(TOP_PADDING)
             .rows(rows, FIELD_GAP)
@@ -216,6 +222,24 @@ impl InspectorModule for OccluderModule {
         }
         y += FIELD_HEIGHT + FIELD_GAP;
 
+        if self.controls.get().self_shadow {
+            draw_label(ctx, "Self Shadow:", rect, y);
+            let mut self_shadow = occluder.self_shadow;
+            let checkbox_rect = Rect::new(
+                rect.x + LABEL_WIDTH,
+                y + (FIELD_HEIGHT - layout::DEFAULT_CHECKBOX_DIMS) * 0.5,
+                layout::DEFAULT_CHECKBOX_DIMS,
+                layout::DEFAULT_CHECKBOX_DIMS,
+            );
+            if Checkbox::new(checkbox_rect, &mut self_shadow)
+                .blocked(blocked)
+                .show(ctx)
+            {
+                occluder.self_shadow = self_shadow;
+            }
+            y += FIELD_HEIGHT + FIELD_GAP;
+        }
+
         if let OccluderSource::Geometry { shape, offset } = &mut occluder.source {
             draw_label(ctx, "Shape:", rect, y);
             let (shape_rect, _, _) = shape_row_rects(rect, y);
@@ -326,12 +350,15 @@ fn visible_controls(source: OccluderSource, is_tile_placement: bool) -> VisibleC
     }
 
     match source {
-        OccluderSource::DisplayedVisualAlpha | OccluderSource::TileCell => {
-            VisibleControls::default()
-        }
+        OccluderSource::DisplayedVisualAlpha => VisibleControls {
+            self_shadow: true,
+            ..VisibleControls::default()
+        },
+        OccluderSource::TileCell => VisibleControls::default(),
         OccluderSource::Geometry { shape, .. } => VisibleControls {
             geometry: true,
             dimension_rows: shape.dimension_fields().iter().flatten().count(),
+            self_shadow: false,
         },
     }
 }

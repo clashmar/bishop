@@ -7,8 +7,7 @@ use crate::ecs::*;
 use crate::rendering::room_layer_draw::GlowSourceDiagnostic;
 use crate::rendering::room_layer_rendering::{
     ContributionLightingPlan, LayerLightingBuffer, LightingFailure, RoomLightingContribution,
-    RoutedOccluder,
-    alternate_lighting_buffer, fallback_for_lighting_failure,
+    RoutedOccluder, alternate_lighting_buffer, fallback_for_lighting_failure,
 };
 
 struct ContributionTargets {
@@ -348,6 +347,7 @@ impl RenderSystem {
                 pixel_grid_cull_padding,
                 shadow_fade_strength,
                 occluder.occlusion,
+                occluder.self_shadow_receiver,
             )?;
             current_is_a = !current_is_a;
         }

@@ -388,6 +388,7 @@ impl RenderOps for WidgetTestContext {
         _pixel_grid_cull_padding: f32,
         _shadow_fade_strength: f32,
         _occlusion: f32,
+        _self_shadow_receiver: bool,
     ) -> Result<(), String> {
         panic!("lighting passes are not used in widget tests")
     }

@@ -65,6 +65,7 @@ fn tile_details_when_component_snapshot_changes_then_preserves_tile_cell_occlude
         source: OccluderSource::TileCell,
         layer_scope: LightingLayerScope::AllVisibleLayers,
         occlusion: 1.0,
+        self_shadow: false,
     };
     let mut editor = TileDefinitionComponentEditor::new();
     editor.temp_entity = editor

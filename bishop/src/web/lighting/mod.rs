@@ -170,6 +170,7 @@ impl WebLightingRenderer {
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
         occlusion: f32,
+        self_shadow_receiver: bool,
     ) -> Result<(), String> {
         self.occlusion.render(
             self,
@@ -181,6 +182,7 @@ impl WebLightingRenderer {
             pixel_grid_cull_padding,
             shadow_fade_strength,
             occlusion,
+            self_shadow_receiver,
         )
     }
 
@@ -521,6 +523,7 @@ impl WebContext {
         pixel_grid_cull_padding: f32,
         shadow_fade_strength: f32,
         occlusion: f32,
+        self_shadow_receiver: bool,
     ) -> Result<(), String> {
         if self.renderer.active_target.is_some() {
             return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
@@ -534,6 +537,7 @@ impl WebContext {
             pixel_grid_cull_padding,
             shadow_fade_strength,
             occlusion,
+            self_shadow_receiver,
         )
     }
 

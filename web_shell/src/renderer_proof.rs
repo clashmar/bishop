@@ -275,6 +275,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
             0.0,
             0.0,
             1.0,
+            false,
         )?;
         context.apply_light_pass(
             &illumination_a,
@@ -348,6 +349,7 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
         0.0,
         0.0,
         1.0,
+        false,
     )?;
     context.apply_light_pass(
         &illumination_a,

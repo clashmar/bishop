@@ -299,6 +299,7 @@ where
                 0.0,
                 0.0,
                 1.0,
+                false,
             )?;
             let (source, destination) = if source_is_a {
                 (&illumination_a, &illumination_b)
