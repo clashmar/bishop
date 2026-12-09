@@ -1,5 +1,5 @@
 use crate::BishopContext;
-use crate::material::{AmbientPassParams, LightPassGeometry, LightPassParams};
+use crate::material::{AmbientPassParams, LightPassGeometry, LightPassParams, LightVisibilityParams};
 use crate::types::{Color, Rect};
 
 /// Direct-light kind measured by the shared profiling fixture.
@@ -294,12 +294,14 @@ where
                 &coverage,
                 &initial_visibility,
                 &visibility,
-                geometry,
-                profile_occluder_bounds(case),
-                0.0,
-                0.0,
-                1.0,
-                false,
+                LightVisibilityParams {
+                    geometry,
+                    occluder_bounds: profile_occluder_bounds(case),
+                    pixel_grid_cull_padding: 0.0,
+                    shadow_fade_strength: 0.0,
+                    occlusion: 1.0,
+                    self_shadow_receiver: false,
+                },
             )?;
             let (source, destination) = if source_is_a {
                 (&illumination_a, &illumination_b)

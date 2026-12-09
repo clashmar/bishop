@@ -46,17 +46,32 @@ fn light_source_spot_light_defaults_validate_serialize_and_register() -> Result<
 
 #[test]
 fn light_source_spot_light_rejects_invalid_direction_range_and_cone_order() {
-    let mut spot = SpotLight::default();
-    spot.direction = vec2(0.0, 0.0);
-    assert_eq!(spot.validate(), Err(SpotLightValidationError::InvalidDirection));
+    let invalid_direction = SpotLight {
+        direction: vec2(0.0, 0.0),
+        ..SpotLight::default()
+    };
+    assert_eq!(
+        invalid_direction.validate(),
+        Err(SpotLightValidationError::InvalidDirection)
+    );
 
-    spot = SpotLight::default();
-    spot.range = 0.0;
-    assert_eq!(spot.validate(), Err(SpotLightValidationError::InvalidRange));
+    let invalid_range = SpotLight {
+        range: 0.0,
+        ..SpotLight::default()
+    };
+    assert_eq!(
+        invalid_range.validate(),
+        Err(SpotLightValidationError::InvalidRange)
+    );
 
-    spot = SpotLight::default();
-    spot.inner_angle_degrees = 40.1;
-    assert_eq!(spot.validate(), Err(SpotLightValidationError::InvalidConeAngles));
+    let invalid_cone = SpotLight {
+        inner_angle_degrees: 40.1,
+        ..SpotLight::default()
+    };
+    assert_eq!(
+        invalid_cone.validate(),
+        Err(SpotLightValidationError::InvalidConeAngles)
+    );
 }
 
 #[test]
@@ -160,11 +175,16 @@ fn light_source_authored_light_lua_schemas_expose_shared_settings_types() {
 
 #[test]
 fn light_source_area_light_rejects_invalid_dimensions_and_common_settings() {
-    let mut area = AreaLight::default();
-    area.width = f32::INFINITY;
-    assert_eq!(area.validate(), Err(AreaLightValidationError::InvalidDimensions));
+    let invalid_dimensions = AreaLight {
+        width: f32::INFINITY,
+        ..AreaLight::default()
+    };
+    assert_eq!(
+        invalid_dimensions.validate(),
+        Err(AreaLightValidationError::InvalidDimensions)
+    );
 
-    area = AreaLight::default();
+    let mut area = AreaLight::default();
     area.settings.intensity = -1.0;
     assert_eq!(
         area.validate(),

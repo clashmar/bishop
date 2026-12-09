@@ -165,14 +165,24 @@ mod tests {
 
     #[test]
     fn light_source_point_light_validation_rejects_invalid_range_and_settings() {
-        let mut light = PointLight::default();
-        light.radius = f32::INFINITY;
-        assert_eq!(light.validate(), Err(PointLightValidationError::InvalidRadius));
-
-        light = PointLight::default();
-        light.settings.intensity = f32::NAN;
+        let invalid_radius = PointLight {
+            radius: f32::INFINITY,
+            ..PointLight::default()
+        };
         assert_eq!(
-            light.validate(),
+            invalid_radius.validate(),
+            Err(PointLightValidationError::InvalidRadius)
+        );
+
+        let invalid_settings = PointLight {
+            settings: LightSettings {
+                intensity: f32::NAN,
+                ..LightSettings::default()
+            },
+            ..PointLight::default()
+        };
+        assert_eq!(
+            invalid_settings.validate(),
             Err(PointLightValidationError::LightSettings(
                 LightSettingsValidationError::InvalidIntensity
             ))

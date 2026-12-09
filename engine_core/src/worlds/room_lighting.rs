@@ -1,3 +1,4 @@
+use crate::ecs::components::lights::normalized_direction;
 use crate::ecs::components::{
     LightSettings, LightSettingsValidationError, LightingLayerScope, ShadowSettings,
     ShadowSettingsValidationError,
@@ -26,16 +27,7 @@ pub struct RoomDirectionalLight {
 impl RoomDirectionalLight {
     /// Returns a finite, normalized direction or `None` for invalid vectors.
     pub fn normalized_direction(&self) -> Option<Vec2> {
-        let length_squared = self.direction.length_squared();
-        if !self.direction.x.is_finite()
-            || !self.direction.y.is_finite()
-            || !length_squared.is_finite()
-            || length_squared <= 0.0
-        {
-            None
-        } else {
-            Some(self.direction / length_squared.sqrt())
-        }
+        normalized_direction(self.direction)
     }
 
     /// Validates the enabled source without changing authored values.

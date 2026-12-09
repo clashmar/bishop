@@ -90,6 +90,23 @@ pub struct LightPassParams {
     pub shadow_strength: f32,
 }
 
+/// Geometry and filtering controls for one occluder visibility-mask pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightVisibilityParams {
+    /// Screen-space source geometry.
+    pub geometry: LightPassGeometry,
+    /// Screen-space blocker bounds; `None` means it cannot block visibility.
+    pub occluder_bounds: Option<Rect>,
+    /// Extra culling margin for snapped pixel-grid samples.
+    pub pixel_grid_cull_padding: f32,
+    /// Fraction of available shadow reach used to fade the blocker.
+    pub shadow_fade_strength: f32,
+    /// Occlusion opacity applied by the current blocker.
+    pub occlusion: f32,
+    /// Enables depth-weighted self-shadowing for this visual-alpha receiver.
+    pub self_shadow_receiver: bool,
+}
+
 /// One sprite-emission input for the fixed emission pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EmissionPassParams {
@@ -158,24 +175,13 @@ pub trait RenderOps {
         params: EmissionPassParams,
     ) -> Result<(), String>;
 
-    /// Generates a light visibility mask from occluder coverage.
-    ///
-    /// `occluder_bounds` is screen-space; `None` means no occluders can block visibility.
-    /// Bounds expand to retain snapped samples for pixelated lights.
-    /// `shadow_fade_strength` is a 0..=1 fraction of the available shadow reach.
-    /// `occlusion` is a 0..=1 opacity applied by the current occluder mask.
-    /// `self_shadow_receiver` enables self-shadowing for a displayed visual-alpha occluder.
+    /// Generates a light visibility mask from one occluder's coverage and controls.
     fn apply_light_visibility_mask(
         &mut self,
         occluders: &BishopRenderTarget,
         previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) -> Result<(), String>;
 
     /// Adds one direct light to a previously encoded illumination target.

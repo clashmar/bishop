@@ -319,10 +319,9 @@ fn set_geometry_source_to_default(occluder: &mut Occluder, default_collider: &Co
         _ => Shape2D::default(),
     };
     occluder.source = OccluderSource::Geometry {
-        shape,
-        offset: Vec2::ZERO,
+        shape: default_collider.shape.convert_to(shape),
+        offset: default_collider.offset,
     };
-    reset_occluder_to_default(occluder, default_collider);
 }
 
 /// Resets geometry dimensions from the current visual while retaining its shape variant.

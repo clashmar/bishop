@@ -7,7 +7,7 @@ use crate::camera::{Camera, Camera2D};
 use crate::draw::{Draw, DrawTextureParams};
 use crate::input::{Input, KeyCode, MouseButton};
 use crate::material::{
-    AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams, RenderOps,
+    AmbientPassParams, EmissionPassParams, LightPassParams, LightVisibilityParams, RenderOps,
 };
 use crate::platform::PlatformControl;
 use crate::text::{FontId, Text, TextDimensions, TextParams};
@@ -306,24 +306,14 @@ impl RenderOps for WgpuContext {
         occluders: &super::render::BishopRenderTarget,
         previous_visibility: &super::render::BishopRenderTarget,
         destination: &super::render::BishopRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) -> Result<(), String> {
         WgpuContext::apply_light_visibility_mask(
             self,
             occluders,
             previous_visibility,
             destination,
-            geometry,
-            occluder_bounds,
-            pixel_grid_cull_padding,
-            shadow_fade_strength,
-            occlusion,
-            self_shadow_receiver,
+            params,
         )
     }
 

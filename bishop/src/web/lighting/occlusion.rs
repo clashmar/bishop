@@ -4,7 +4,7 @@ use glow::HasContext;
 
 use super::super::gl_context::GlContext;
 use super::{link_program, WebLightingRenderer, VERTEX_SHADER};
-use crate::material::LightPassGeometry;
+use crate::material::{LightPassGeometry, LightVisibilityParams};
 use crate::Rect;
 use crate::web::target::WebRenderTarget;
 
@@ -335,13 +335,16 @@ impl OcclusionMaskRenderer {
         occluders: &WebRenderTarget,
         previous_visibility: &WebRenderTarget,
         destination: &WebRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) -> Result<(), String> {
+        let LightVisibilityParams {
+            geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
+            shadow_fade_strength,
+            occlusion,
+            self_shadow_receiver,
+        } = params;
         let (source, shape, direction_angles) = match geometry {
             LightPassGeometry::Point { center, radius, .. } => (
                 [center[0], center[1], radius.max(0.0), 0.0],

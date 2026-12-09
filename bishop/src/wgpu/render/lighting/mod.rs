@@ -5,8 +5,8 @@ use super::fullscreen_quad::FullscreenQuadRenderer;
 use super::render_target::BishopRenderTarget;
 use crate::material::{
     AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams,
+    LightVisibilityParams,
 };
-use crate::types::Rect;
 use occlusion::OcclusionMaskRenderer;
 
 mod area;
@@ -318,12 +318,7 @@ impl LightingRenderer {
         occluders: &BishopRenderTarget,
         previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) {
         self.occlusion.render(
             device,
@@ -333,12 +328,7 @@ impl LightingRenderer {
             occluders,
             previous_visibility,
             destination,
-            geometry,
-            occluder_bounds,
-            pixel_grid_cull_padding,
-            shadow_fade_strength,
-            occlusion,
-            self_shadow_receiver,
+            params,
         );
     }
 

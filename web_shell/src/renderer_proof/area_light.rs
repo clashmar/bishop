@@ -1,6 +1,6 @@
 use bishop::camera::Camera;
 use bishop::draw::Draw;
-use bishop::material::{LightPassGeometry, LightPassParams, RenderOps};
+use bishop::material::{LightPassGeometry, LightPassParams, LightVisibilityParams, RenderOps};
 use bishop::types::{Color, Rect};
 use bishop::web::{WebContext, WebRenderTarget};
 
@@ -95,20 +95,19 @@ pub(super) fn render(
     context.clear_background(Color::TRANSPARENT);
     context.draw_rectangle(44.0, 13.0, 8.0, 3.0, Color::WHITE);
     context.end_render_to_target();
-    let initial_visibility = context.create_drawable_render_target(120, 32);
-    context.begin_render_to_target(&initial_visibility);
-    context.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
-    context.end_render_to_target();
+    let initial_visibility = super::initial_visibility(context, 120, 32);
     context.apply_light_visibility_mask(
         &area_coverage,
         &initial_visibility,
         &area_visibility,
-        area_shadow_geometry,
-        Some(Rect::new(43.0, 12.0, 10.0, 5.0)),
-        0.0,
-        0.0,
-        1.0,
-        false,
+        LightVisibilityParams {
+            geometry: area_shadow_geometry,
+            occluder_bounds: Some(Rect::new(43.0, 12.0, 10.0, 5.0)),
+            pixel_grid_cull_padding: 0.0,
+            shadow_fade_strength: 0.0,
+            occlusion: 1.0,
+            self_shadow_receiver: false,
+        },
     )?;
     context.apply_light_pass(
         &illumination,

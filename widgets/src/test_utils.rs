@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use crate::theme::{set_theme, Theme, THEME_TEST_LOCK};
-use bishop::material::BishopRenderTarget;
+use bishop::material::{BishopRenderTarget, LightVisibilityParams};
 use bishop::prelude::*;
 use bishop::types::Rect;
 
@@ -383,12 +383,7 @@ impl RenderOps for WidgetTestContext {
         _occluders: &BishopRenderTarget,
         _previous_visibility: &BishopRenderTarget,
         _destination: &BishopRenderTarget,
-        _geometry: LightPassGeometry,
-        _occluder_bounds: Option<Rect>,
-        _pixel_grid_cull_padding: f32,
-        _shadow_fade_strength: f32,
-        _occlusion: f32,
-        _self_shadow_receiver: bool,
+        _params: LightVisibilityParams,
     ) -> Result<(), String> {
         panic!("lighting passes are not used in widget tests")
     }

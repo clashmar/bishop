@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use bishop::prelude::*;
+use bishop::material::LightVisibilityParams;
 use bishop::types::Rect;
 use crate::omni_error;
 use crate::ecs::*;
@@ -342,12 +343,14 @@ impl RenderSystem {
                 coverage,
                 previous_visibility,
                 destination,
-                geometry,
-                Some(bounds),
-                pixel_grid_cull_padding,
-                shadow_fade_strength,
-                occluder.occlusion,
-                occluder.self_shadow_receiver,
+                LightVisibilityParams {
+                    geometry,
+                    occluder_bounds: Some(bounds),
+                    pixel_grid_cull_padding,
+                    shadow_fade_strength,
+                    occlusion: occluder.occlusion,
+                    self_shadow_receiver: occluder.self_shadow_receiver,
+                },
             )?;
             current_is_a = !current_is_a;
         }
@@ -381,13 +384,10 @@ impl RenderSystem {
         C: BishopContext,
         F: FnOnce(&mut C) -> bool,
     {
-        let Some(mask) = self
+        let mask = self
             .contribution_targets
             .get(&contribution)
-            .and_then(|targets| targets.emission_mask.as_ref())
-        else {
-            return None;
-        };
+            .and_then(|targets| targets.emission_mask.as_ref())?;
         ctx.begin_render_to_target(mask);
         ctx.clear_background(Color::TRANSPARENT);
         let drawn = draw_source(ctx);

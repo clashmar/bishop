@@ -1,131 +1,16 @@
 use bishop::draw::Draw;
-use bishop::material::{LightPassGeometry, LightPassParams, RenderOps};
+use bishop::material::{LightPassGeometry, LightPassParams, LightVisibilityParams, RenderOps};
 use bishop::types::{Color, Rect};
 use bishop::web::{WebContext, WebRenderTarget};
 
+mod fade;
+mod occluders;
+mod support;
+
+use super::initial_visibility;
+use support::light_geometry_cases;
+
 use super::pixel_luminance;
-
-fn verify_per_occluder_transmission(
-    context: &mut WebContext,
-    first_coverage: &WebRenderTarget,
-) -> Result<(), String> {
-    let geometry = LightPassGeometry::Point {
-        center: [16.0, 16.0],
-        radius: 100.0,
-        attenuation: 1.0,
-    };
-    let initial = initial_visibility(context, 120, 32);
-    let first_half = context.create_drawable_render_target(120, 32);
-    context.apply_light_visibility_mask(
-        first_coverage,
-        &initial,
-        &first_half,
-        geometry,
-        Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
-        0.0,
-        0.0,
-        0.5,
-        false,
-    )?;
-
-    let second_coverage = context.create_drawable_render_target(120, 32);
-    context.begin_render_to_target(&second_coverage);
-    context.clear_background(Color::TRANSPARENT);
-    context.draw_rectangle(60.0, 5.0, 8.0, 22.0, Color::WHITE);
-    context.end_render_to_target();
-    let two_half = context.create_drawable_render_target(120, 32);
-    context.apply_light_visibility_mask(
-        &second_coverage,
-        &first_half,
-        &two_half,
-        geometry,
-        Some(Rect::new(59.0, 4.0, 10.0, 24.0)),
-        0.0,
-        0.0,
-        0.5,
-        false,
-    )?;
-
-    let first_visibility = context.read_render_target_pixel(&first_half, 88, 16)?[3];
-    let two_visibility = context.read_render_target_pixel(&two_half, 88, 16)?[3];
-    if (i16::from(first_visibility) - 128).abs() > 8
-        || (i16::from(two_visibility) - 64).abs() > 8
-    {
-        return Err(format!(
-            "per-occluder transmission did not multiply independently: one half={first_visibility}, two halves={two_visibility}"
-        ));
-    }
-    Ok(())
-}
-
-fn verify_visual_occluder_depth_weighted_self_shadow(context: &mut WebContext) -> Result<(), String> {
-    let coverage = context.create_drawable_render_target(120, 32);
-    context.begin_render_to_target(&coverage);
-    context.clear_background(Color::TRANSPARENT);
-    context.draw_rectangle(43.0, 4.0, 27.0, 24.0, Color::WHITE);
-    context.end_render_to_target();
-
-    let geometry = LightPassGeometry::Point {
-        center: [16.0, 16.0],
-        radius: 100.0,
-        attenuation: 1.0,
-    };
-    let initial = initial_visibility(context, 120, 32);
-    let self_shadowed = context.create_drawable_render_target(120, 32);
-    context.apply_light_visibility_mask(
-        &coverage,
-        &initial,
-        &self_shadowed,
-        geometry,
-        Some(Rect::new(43.0, 4.0, 27.0, 24.0)),
-        0.0,
-        0.0,
-        1.0,
-        true,
-    )?;
-
-    let caster_only = context.create_drawable_render_target(120, 32);
-    context.apply_light_visibility_mask(
-        &coverage,
-        &initial,
-        &caster_only,
-        geometry,
-        Some(Rect::new(43.0, 4.0, 27.0, 24.0)),
-        0.0,
-        0.0,
-        1.0,
-        false,
-    )?;
-
-    let near_edge = context.read_render_target_pixel(&self_shadowed, 44, 16)?;
-    let interior = context.read_render_target_pixel(&self_shadowed, 56, 16)?;
-    let deep_interior = context.read_render_target_pixel(&self_shadowed, 68, 16)?;
-    let caster_pixel = context.read_render_target_pixel(&caster_only, 68, 16)?;
-    let external_shadow = context.read_render_target_pixel(&self_shadowed, 90, 16)?;
-    let unshadowed_side = context.read_render_target_pixel(&self_shadowed, 30, 16)?;
-    if near_edge[3] < 220
-        || !(96..=180).contains(&interior[3])
-        || deep_interior[3] > 64
-        || interior[3] <= deep_interior[3].saturating_add(64)
-        || caster_pixel[3] < 240
-        || external_shadow[3] > 16
-        || unshadowed_side[3] < 240
-        || deep_interior[0] < 240
-    {
-        return Err(format!(
-            "depth-weighted visual occluder self-shadow proof failed: near-edge={near_edge:?}, interior={interior:?}, deep-interior={deep_interior:?}, caster-only={caster_pixel:?}, external={external_shadow:?}, unshadowed-side={unshadowed_side:?}"
-        ));
-    }
-    Ok(())
-}
-
-fn initial_visibility(context: &mut WebContext, width: u32, height: u32) -> WebRenderTarget {
-    let target = context.create_drawable_render_target(width, height);
-    context.begin_render_to_target(&target);
-    context.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
-    context.end_render_to_target();
-    target
-}
 
 pub(super) fn verify(
     context: &mut WebContext,
@@ -133,50 +18,12 @@ pub(super) fn verify(
     coverage: &WebRenderTarget,
     illumination: &WebRenderTarget,
 ) -> Result<(), String> {
-    let cases = [
-        (
-            "point",
-            LightPassGeometry::Point {
-                center: [16.0, 16.0],
-                radius: 100.0,
-                attenuation: 1.0,
-            },
-        ),
-        (
-            "spot",
-            LightPassGeometry::Spot {
-                origin: [16.0, 16.0],
-                direction: [1.0, 0.0],
-                range: 100.0,
-                attenuation: 1.0,
-                inner_angle_radians: 0.2,
-                outer_angle_radians: 1.2,
-            },
-        ),
-        (
-            "directional",
-            LightPassGeometry::Directional {
-                direction: [1.0, 0.0],
-            },
-        ),
-        (
-            "area",
-            LightPassGeometry::Area {
-                center: [16.0, 16.0],
-                width: 16.0,
-                height: 12.0,
-                rotation_radians: 0.0,
-                range: 100.0,
-                attenuation: 1.0,
-            },
-        ),
-    ];
+    let cases = light_geometry_cases();
+    let previous_visibility = initial_visibility(context, 120, 32);
 
-    verify_per_occluder_transmission(context, coverage)?;
-    verify_visual_occluder_depth_weighted_self_shadow(context)?;
+    occluders::verify(context, coverage)?;
 
     for (kind, geometry) in cases {
-        let previous_visibility = initial_visibility(context, 120, 32);
         let visibility = context.create_drawable_render_target(120, 32);
         let unshadowed_illumination = context.create_drawable_render_target(120, 32);
         let unshadowed_output = context.create_drawable_render_target(120, 32);
@@ -192,12 +39,14 @@ pub(super) fn verify(
             coverage,
             &previous_visibility,
             &visibility,
-            geometry,
-            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
-            0.0,
-            0.0,
-            1.0,
-            false,
+            LightVisibilityParams {
+                geometry,
+                occluder_bounds: Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+                pixel_grid_cull_padding: 0.0,
+                shadow_fade_strength: 0.0,
+                occlusion: 1.0,
+                self_shadow_receiver: false,
+            },
         )?;
 
         let params = LightPassParams {
@@ -292,154 +141,11 @@ pub(super) fn verify(
     }
 
     verify_spot_penumbra_is_smooth(context, illumination)?;
-    verify_shadow_fade_strength(context, coverage)?;
+    fade::verify(context, coverage)?;
     println!("BISHOP_WEBGL_SOFT_SHADOWS_OK kinds=point,spot,directional,area cases=hard,soft,strength-0,0.5,1,fade-strength=0,0.5,1,wide-radii=2,4,8,48,opaque-core crisp-geometry-edge=true smooth-penumbra=true");
     Ok(())
 }
 
-
-fn verify_shadow_fade_strength(
-    context: &mut WebContext,
-    coverage: &WebRenderTarget,
-) -> Result<(), String> {
-    let cases = [
-        (
-            "point",
-            LightPassGeometry::Point {
-                center: [16.0, 16.0],
-                radius: 100.0,
-                attenuation: 1.0,
-            },
-        ),
-        (
-            "spot",
-            LightPassGeometry::Spot {
-                origin: [16.0, 16.0],
-                direction: [1.0, 0.0],
-                range: 100.0,
-                attenuation: 1.0,
-                inner_angle_radians: 0.2,
-                outer_angle_radians: 1.2,
-            },
-        ),
-        (
-            "directional",
-            LightPassGeometry::Directional {
-                direction: [1.0, 0.0],
-            },
-        ),
-        (
-            "area",
-            LightPassGeometry::Area {
-                center: [16.0, 16.0],
-                width: 16.0,
-                height: 12.0,
-                rotation_radians: 0.0,
-                range: 100.0,
-                attenuation: 1.0,
-            },
-        ),
-    ];
-
-    for (kind, geometry) in cases {
-        let fade_source = context.create_drawable_render_target(120, 32);
-        context.begin_render_to_target(&fade_source);
-        context.clear_background(Color::TRANSPARENT);
-        context.end_render_to_target();
-        let previous_visibility = initial_visibility(context, 120, 32);
-        let no_fade_visibility = context.create_drawable_render_target(120, 32);
-        let half_fade_visibility = context.create_drawable_render_target(120, 32);
-        let full_fade_visibility = context.create_drawable_render_target(120, 32);
-        let unshadowed = context.create_drawable_render_target(120, 32);
-        let hard_shadow = context.create_drawable_render_target(120, 32);
-        let half_faded_shadow = context.create_drawable_render_target(120, 32);
-        let fully_faded_shadow = context.create_drawable_render_target(120, 32);
-        context.apply_light_visibility_mask(
-            coverage,
-            &previous_visibility,
-            &no_fade_visibility,
-            geometry,
-            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
-            0.0,
-            0.0,
-            1.0,
-            false,
-        )?;
-        context.apply_light_visibility_mask(
-            coverage,
-            &previous_visibility,
-            &half_fade_visibility,
-            geometry,
-            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
-            0.0,
-            0.5,
-            1.0,
-            false,
-        )?;
-        context.apply_light_visibility_mask(
-            coverage,
-            &previous_visibility,
-            &full_fade_visibility,
-            geometry,
-            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
-            0.0,
-            1.0,
-            1.0,
-            false,
-        )?;
-
-        let params = LightPassParams {
-            geometry,
-            color: [1.0, 1.0, 1.0],
-            intensity: 2.0,
-            pixelated: false,
-            pixel_size: 1.0,
-            pixel_grid_origin: [0.0, 0.0],
-            shadow_softness: 0.0,
-            shadow_strength: 1.0,
-        };
-        context.apply_light_pass(&fade_source, &unshadowed, None, params)?;
-        context.apply_light_pass(
-            &fade_source,
-            &hard_shadow,
-            Some(&no_fade_visibility),
-            params,
-        )?;
-        context.apply_light_pass(
-            &fade_source,
-            &half_faded_shadow,
-            Some(&half_fade_visibility),
-            params,
-        )?;
-        context.apply_light_pass(
-            &fade_source,
-            &fully_faded_shadow,
-            Some(&full_fade_visibility),
-            params,
-        )?;
-        let unshadowed_core = context.read_render_target_pixel(&unshadowed, 80, 16)?;
-        let hard_core = context.read_render_target_pixel(&hard_shadow, 80, 16)?;
-        let half_faded_core = context.read_render_target_pixel(&half_faded_shadow, 80, 16)?;
-        let fully_faded_core = context.read_render_target_pixel(&fully_faded_shadow, 80, 16)?;
-        let unshadowed_luminance = pixel_luminance(unshadowed_core);
-        let hard_luminance = pixel_luminance(hard_core);
-        let half_luminance = pixel_luminance(half_faded_core);
-        let full_luminance = pixel_luminance(fully_faded_core);
-        let half_fade_delta = half_luminance.saturating_sub(hard_luminance);
-        let full_fade_delta = full_luminance.saturating_sub(hard_luminance);
-        if half_luminance <= hard_luminance
-            || full_luminance <= half_luminance
-            || full_luminance >= unshadowed_luminance
-            || half_fade_delta as f32 <= unshadowed_luminance as f32 * 0.05
-            || full_fade_delta as f32 <= unshadowed_luminance as f32 * 0.15
-        {
-            return Err(format!(
-                "{kind} linear fade failed: unshadowed={unshadowed_core:?}, hard={hard_core:?}, half={half_faded_core:?}, full={fully_faded_core:?}",
-            ));
-        }
-    }
-    Ok(())
-}
 
 fn verify_spot_penumbra_is_smooth(
     context: &mut WebContext,

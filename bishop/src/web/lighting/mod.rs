@@ -3,14 +3,15 @@
 use glow::HasContext;
 use std::rc::Rc;
 
-use super::gl_context::{GlContext, WebContext};
+use super::gl_context::GlContext;
 use super::target::WebRenderTarget;
 use crate::material::{
-    AmbientPassParams, LightPassGeometry, LightPassParams, SHADOW_STRENGTH_MAX,
-    SHADOW_STRENGTH_MIN,
+    AmbientPassParams, LightPassGeometry, LightPassParams, LightVisibilityParams,
+    SHADOW_STRENGTH_MAX, SHADOW_STRENGTH_MIN,
 };
 
 mod area;
+mod context;
 mod directional;
 mod occlusion;
 mod point;
@@ -165,24 +166,14 @@ impl WebLightingRenderer {
         occluders: &WebRenderTarget,
         previous_visibility: &WebRenderTarget,
         destination: &WebRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<crate::Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) -> Result<(), String> {
         self.occlusion.render(
             self,
             occluders,
             previous_visibility,
             destination,
-            geometry,
-            occluder_bounds,
-            pixel_grid_cull_padding,
-            shadow_fade_strength,
-            occlusion,
-            self_shadow_receiver,
+            params,
         )
     }
 
@@ -456,121 +447,6 @@ impl Drop for WebLightingRenderer {
     }
 }
 
-impl WebContext {
-    /// Reads one top-left-origin pixel from a completed render target.
-    pub fn read_render_target_pixel(
-        &self,
-        target: &WebRenderTarget,
-        x: u32,
-        y: u32,
-    ) -> Result<[u8; 4], String> {
-        if self.renderer.active_target.is_some() {
-            return Err("cannot read a WebGL2 target while another target is active".to_owned());
-        }
-        if let Some(error) = target.failure() {
-            return Err(format!("cannot read failed WebGL2 target: {error}"));
-        }
-        if !target.belongs_to(&self.owner) {
-            return Err("WebGL2 target belongs to another context".to_owned());
-        }
-        if x >= target.width() || y >= target.height() {
-            return Err(format!("WebGL2 pixel ({x}, {y}) is outside target dimensions"));
-        }
-        self.owner.make_current()?;
-        let framebuffer = target
-            .framebuffer()
-            .ok_or_else(|| "WebGL2 target has no framebuffer".to_owned())?;
-        let mut pixel = [0_u8; 4];
-        unsafe {
-            self.owner.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-            self.owner.gl.read_pixels(
-                x as i32,
-                (target.height() - 1 - y) as i32,
-                1,
-                1,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelPackData::Slice(Some(&mut pixel)),
-            );
-            self.owner.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-            let error = self.owner.gl.get_error();
-            if error != glow::NO_ERROR {
-                return Err(format!("WebGL2 target pixel read failed: GL error {error}"));
-            }
-        }
-        Ok(pixel)
-    }
-
-    pub(crate) fn apply_ambient_pass(
-        &mut self,
-        source: &WebRenderTarget,
-        destination: &WebRenderTarget,
-        params: AmbientPassParams,
-    ) -> Result<(), String> {
-        if self.renderer.active_target.is_some() {
-            return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
-        }
-        self.lighting_renderer.ambient(source, destination, params)
-    }
-
-    pub(crate) fn apply_light_visibility_mask(
-        &mut self,
-        occluders: &WebRenderTarget,
-        previous_visibility: &WebRenderTarget,
-        destination: &WebRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<crate::Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
-    ) -> Result<(), String> {
-        if self.renderer.active_target.is_some() {
-            return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
-        }
-        self.lighting_renderer.visibility_mask(
-            occluders,
-            previous_visibility,
-            destination,
-            geometry,
-            occluder_bounds,
-            pixel_grid_cull_padding,
-            shadow_fade_strength,
-            occlusion,
-            self_shadow_receiver,
-        )
-    }
-
-    pub(crate) fn apply_light_pass(
-        &mut self,
-        source: &WebRenderTarget,
-        destination: &WebRenderTarget,
-        visibility_mask: Option<&WebRenderTarget>,
-        params: LightPassParams,
-    ) -> Result<(), String> {
-        if self.renderer.active_target.is_some() {
-            return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
-        }
-        self.lighting_renderer.direct(
-            source,
-            destination,
-            visibility_mask,
-            params,
-        )
-    }
-
-    pub(crate) fn apply_composite_lighting_pass(
-        &mut self,
-        albedo: &WebRenderTarget,
-        illumination: &WebRenderTarget,
-        destination: &WebRenderTarget,
-    ) -> Result<(), String> {
-        if self.renderer.active_target.is_some() {
-            return Err("WebGL2 lighting pass cannot run inside an active target".to_owned());
-        }
-        self.lighting_renderer.composite(albedo, illumination, destination)
-    }
-}
 
 fn set_sampling_uniforms(
     gl: &glow::Context,
@@ -586,59 +462,4 @@ fn set_sampling_uniforms(
             params.pixel_grid_origin[1],
         );
     }
-}
-
-pub(super) unsafe fn link_program(
-    gl: &glow::Context,
-    vertex_source: &str,
-    fragment_source: &str,
-) -> Result<glow::Program, String> {
-    let vertex = unsafe { compile_shader(gl, glow::VERTEX_SHADER, vertex_source)? };
-    let fragment = match unsafe { compile_shader(gl, glow::FRAGMENT_SHADER, fragment_source) } {
-        Ok(fragment) => fragment,
-        Err(error) => {
-            unsafe { gl.delete_shader(vertex) };
-            return Err(error);
-        }
-    };
-    let result = unsafe {
-        match gl.create_program() {
-            Ok(program) => {
-                gl.attach_shader(program, vertex);
-                gl.attach_shader(program, fragment);
-                gl.link_program(program);
-                if gl.get_program_link_status(program) {
-                    Ok(program)
-                } else {
-                    let error = gl.get_program_info_log(program);
-                    gl.delete_program(program);
-                    Err(format!("WebGL2 lighting program link failed: {error}"))
-                }
-            }
-            Err(error) => Err(error),
-        }
-    };
-    unsafe {
-        gl.delete_shader(vertex);
-        gl.delete_shader(fragment);
-    }
-    result
-}
-
-pub(super) unsafe fn compile_shader(
-    gl: &glow::Context,
-    kind: u32,
-    source: &str,
-) -> Result<glow::Shader, String> {
-    let shader = unsafe { gl.create_shader(kind)? };
-    unsafe {
-        gl.shader_source(shader, source);
-        gl.compile_shader(shader);
-        if !gl.get_shader_compile_status(shader) {
-            let error = gl.get_shader_info_log(shader);
-            gl.delete_shader(shader);
-            return Err(format!("WebGL2 lighting shader compile failed: {error}"));
-        }
-    }
-    Ok(shader)
 }

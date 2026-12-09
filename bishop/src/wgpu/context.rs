@@ -22,7 +22,7 @@ use crate::input::{KeyboardMouseState, MouseWheelKind};
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use crate::input::GamepadState;
 use crate::material::{
-    AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams,
+    AmbientPassParams, EmissionPassParams, LightPassParams, LightVisibilityParams,
     emission_pass_targets_are_distinct, light_pass_targets_are_distinct,
 };
 use crate::types::Color;
@@ -815,12 +815,7 @@ impl WgpuContext {
         occluders: &BishopRenderTarget,
         previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) -> Result<(), String> {
         validate_visibility_mask_targets(occluders, previous_visibility, destination)?;
         self.flush_if_needed();
@@ -835,12 +830,7 @@ impl WgpuContext {
             occluders,
             previous_visibility,
             destination,
-            geometry,
-            occluder_bounds,
-            pixel_grid_cull_padding,
-            shadow_fade_strength,
-            occlusion,
-            self_shadow_receiver,
+            params,
         );
         self.graphics.queue.submit(std::iter::once(encoder.finish()));
         Ok(())

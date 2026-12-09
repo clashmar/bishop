@@ -1,3 +1,5 @@
+use bishop::prelude::Vec2;
+
 #[cfg(test)]
 mod tests;
 
@@ -14,3 +16,17 @@ pub use light_settings::*;
 pub use point_light::*;
 pub use shadow_settings::*;
 pub use spot_light::*;
+
+/// Normalizes a finite, non-zero light direction.
+pub(crate) fn normalized_direction(direction: Vec2) -> Option<Vec2> {
+    let length_squared = direction.length_squared();
+    if !direction.x.is_finite()
+        || !direction.y.is_finite()
+        || !length_squared.is_finite()
+        || length_squared <= 0.0
+    {
+        None
+    } else {
+        Some(direction / length_squared.sqrt())
+    }
+}

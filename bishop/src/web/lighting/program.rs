@@ -63,7 +63,7 @@ impl PassProgram {
     ) -> Result<Self, String> {
         let fragment_source = add_shared_visibility_shader(fragment_source, kind)?;
         let program = unsafe {
-            super::link_program(&owner.gl, super::VERTEX_SHADER, &fragment_source)?
+            link_program(&owner.gl, super::VERTEX_SHADER, &fragment_source)?
         };
         let gl = &owner.gl;
         let locations = unsafe {
@@ -204,4 +204,59 @@ impl Drop for PassProgram {
             unsafe { self.owner.gl.delete_program(self.program) };
         }
     }
+}
+
+unsafe fn link_program(
+    gl: &glow::Context,
+    vertex_source: &str,
+    fragment_source: &str,
+) -> Result<glow::Program, String> {
+    let vertex = unsafe { compile_shader(gl, glow::VERTEX_SHADER, vertex_source)? };
+    let fragment = match unsafe { compile_shader(gl, glow::FRAGMENT_SHADER, fragment_source) } {
+        Ok(fragment) => fragment,
+        Err(error) => {
+            unsafe { gl.delete_shader(vertex) };
+            return Err(error);
+        }
+    };
+    let result = unsafe {
+        match gl.create_program() {
+            Ok(program) => {
+                gl.attach_shader(program, vertex);
+                gl.attach_shader(program, fragment);
+                gl.link_program(program);
+                if gl.get_program_link_status(program) {
+                    Ok(program)
+                } else {
+                    let error = gl.get_program_info_log(program);
+                    gl.delete_program(program);
+                    Err(format!("WebGL2 lighting program link failed: {error}"))
+                }
+            }
+            Err(error) => Err(error),
+        }
+    };
+    unsafe {
+        gl.delete_shader(vertex);
+        gl.delete_shader(fragment);
+    }
+    result
+}
+
+unsafe fn compile_shader(
+    gl: &glow::Context,
+    kind: u32,
+    source: &str,
+) -> Result<glow::Shader, String> {
+    let shader = unsafe { gl.create_shader(kind)? };
+    unsafe {
+        gl.shader_source(shader, source);
+        gl.compile_shader(shader);
+        if !gl.get_shader_compile_status(shader) {
+            let error = gl.get_shader_info_log(shader);
+            gl.delete_shader(shader);
+            return Err(format!("WebGL2 lighting shader compile failed: {error}"));
+        }
+    }
+    Ok(shader)
 }

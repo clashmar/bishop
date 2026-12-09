@@ -19,7 +19,7 @@ use glow::HasContext;
 #[cfg(target_os = "emscripten")]
 use super::gl_context::{GlContext, WebContext};
 #[cfg(target_os = "emscripten")]
-use crate::material::{AmbientPassParams, EmissionPassParams, LightPassGeometry, LightPassParams, RenderOps};
+use crate::material::{AmbientPassParams, EmissionPassParams, LightPassParams, LightVisibilityParams, RenderOps};
 #[cfg(target_os = "emscripten")]
 use crate::types::Color;
 
@@ -288,24 +288,14 @@ impl RenderOps for WebContext {
         occluders: &WebRenderTarget,
         previous_visibility: &WebRenderTarget,
         destination: &WebRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<crate::Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) -> Result<(), String> {
         WebContext::apply_light_visibility_mask(
             self,
             occluders,
             previous_visibility,
             destination,
-            geometry,
-            occluder_bounds,
-            pixel_grid_cull_padding,
-            shadow_fade_strength,
-            occlusion,
-            self_shadow_receiver,
+            params,
         )
     }
 
@@ -348,6 +338,54 @@ impl RenderOps for WebContext {
             }
         }
     }
+}
+
+#[cfg(target_os = "emscripten")]
+impl WebContext {
+    /// Reads one top-left-origin pixel from a completed render target.
+    pub fn read_render_target_pixel(
+        &self,
+        target: &WebRenderTarget,
+        x: u32,
+        y: u32,
+    ) -> Result<[u8; 4], String> {
+        if self.renderer.active_target.is_some() {
+            return Err("cannot read a WebGL2 target while another target is active".to_owned());
+        }
+        if let Some(error) = target.failure() {
+            return Err(format!("cannot read failed WebGL2 target: {error}"));
+        }
+        if !target.belongs_to(&self.owner) {
+            return Err("WebGL2 target belongs to another context".to_owned());
+        }
+        if x >= target.width() || y >= target.height() {
+            return Err(format!("WebGL2 pixel ({x}, {y}) is outside target dimensions"));
+        }
+        self.owner.make_current()?;
+        let framebuffer = target
+            .framebuffer()
+            .ok_or_else(|| "WebGL2 target has no framebuffer".to_owned())?;
+        let mut pixel = [0_u8; 4];
+        unsafe {
+            self.owner.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            self.owner.gl.read_pixels(
+                x as i32,
+                (target.height() - 1 - y) as i32,
+                1,
+                1,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut pixel)),
+            );
+            self.owner.gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            let error = self.owner.gl.get_error();
+            if error != glow::NO_ERROR {
+                return Err(format!("WebGL2 target pixel read failed: GL error {error}"));
+            }
+        }
+        Ok(pixel)
+    }
+
 }
 
 #[cfg(test)]

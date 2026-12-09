@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use bishop::camera::{Camera, Camera2D};
 use bishop::draw::{Draw, DrawTextureParams};
 use bishop::material::lighting_profile::{run_lighting_profile, LightingProfileMeasurement};
-use bishop::material::{AmbientPassParams, LightPassGeometry, LightPassParams, RenderOps};
+use bishop::material::{AmbientPassParams, LightPassGeometry, LightPassParams, LightVisibilityParams, RenderOps};
 use bishop::text::{Text, TextParams};
 use bishop::texture::TextureLoader;
 use bishop::types::{Color, Rect, Vec2};
@@ -270,12 +270,14 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
             &coverage,
             &initial_visibility,
             &visibility,
-            geometry,
-            Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
-            0.0,
-            0.0,
-            1.0,
-            false,
+            LightVisibilityParams {
+                geometry,
+                occluder_bounds: Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+                pixel_grid_cull_padding: 0.0,
+                shadow_fade_strength: 0.0,
+                occlusion: 1.0,
+                self_shadow_receiver: false,
+            },
         )?;
         context.apply_light_pass(
             &illumination_a,
@@ -344,12 +346,14 @@ fn render_occlusion_proof(context: &mut WebContext) -> Result<WebRenderTarget, S
         &coverage,
         &initial_visibility,
         &beam_visibility,
-        beam_forward.geometry,
-        Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
-        0.0,
-        0.0,
-        1.0,
-        false,
+        LightVisibilityParams {
+            geometry: beam_forward.geometry,
+            occluder_bounds: Some(Rect::new(43.0, 4.0, 10.0, 24.0)),
+            pixel_grid_cull_padding: 0.0,
+            shadow_fade_strength: 0.0,
+            occlusion: 1.0,
+            self_shadow_receiver: false,
+        },
     )?;
     context.apply_light_pass(
         &illumination_a,

@@ -218,7 +218,7 @@ pub(crate) fn build_room_lighting_plan(
     visible_glows.sort_by_key(|glow| glow.entity);
 
     let mut plan = Vec::with_capacity(visible_layers.len() + 1);
-    let background_lights = visible_lights.iter().copied().collect::<Vec<_>>();
+    let background_lights = visible_lights.to_vec();
     let background_occlusion_sets = background_lights
         .iter()
         .map(|light| LightOcclusionSet {

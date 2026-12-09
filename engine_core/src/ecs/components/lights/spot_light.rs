@@ -1,3 +1,4 @@
+use super::normalized_direction;
 use super::light_settings::{
     LightSettings, LightSettingsValidationError,
 };
@@ -38,7 +39,7 @@ pub struct SpotLight {
 impl SpotLight {
     /// Returns a finite, normalized direction or `None` for invalid vectors.
     pub fn normalized_direction(&self) -> Option<Vec2> {
-        normalized(self.direction)
+        normalized_direction(self.direction)
     }
 
     /// Validates all authored parameters without changing them.
@@ -141,18 +142,5 @@ impl Display for SpotLightValidationError {
             Self::LightSettings(error) => Display::fmt(error, formatter),
             Self::ShadowSettings(error) => Display::fmt(error, formatter),
         }
-    }
-}
-
-fn normalized(direction: Vec2) -> Option<Vec2> {
-    let length_squared = direction.length_squared();
-    if !direction.x.is_finite()
-        || !direction.y.is_finite()
-        || !length_squared.is_finite()
-        || length_squared <= 0.0
-    {
-        None
-    } else {
-        Some(direction / length_squared.sqrt())
     }
 }

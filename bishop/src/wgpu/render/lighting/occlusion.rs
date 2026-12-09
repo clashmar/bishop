@@ -1,7 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use super::{FULLSCREEN_QUAD_CAMERA_SIZE, PassPipeline};
-use crate::material::LightPassGeometry;
-use crate::types::Rect;
+use crate::material::{LightPassGeometry, LightVisibilityParams};
 use crate::wgpu::render::fullscreen_quad::FullscreenQuadRenderer;
 use crate::wgpu::render::render_target::BishopRenderTarget;
 
@@ -48,13 +47,16 @@ impl OcclusionMaskRenderer {
         occluders: &BishopRenderTarget,
         previous_visibility: &BishopRenderTarget,
         destination: &BishopRenderTarget,
-        geometry: LightPassGeometry,
-        occluder_bounds: Option<Rect>,
-        pixel_grid_cull_padding: f32,
-        shadow_fade_strength: f32,
-        occlusion: f32,
-        self_shadow_receiver: bool,
+        params: LightVisibilityParams,
     ) {
+        let LightVisibilityParams {
+            geometry,
+            occluder_bounds,
+            pixel_grid_cull_padding,
+            shadow_fade_strength,
+            occlusion,
+            self_shadow_receiver,
+        } = params;
         let mut uniforms = OcclusionUniforms {
             source: [0.0; 4],
             shape: [0.0; 4],
