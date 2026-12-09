@@ -53,7 +53,7 @@ struct AnimationAssignmentAfterSnapshot {
 impl CreateAnimationControllerCmd {
     /// Creates an undoable command for a new `.animator` filename.
     pub fn new(file_name: impl AsRef<Path>) -> io::Result<Self> {
-        let contents = ron::to_string(&initial_controller()).map_err(io::Error::other)?;
+        let contents = ron::to_string(&initial_controller(Vec::new())).map_err(io::Error::other)?;
         Ok(Self {
             file_name: file_name.as_ref().to_path_buf(),
             contents,
@@ -70,6 +70,8 @@ impl CreateAnimationControllerCmd {
         mode: EditorMode,
         animation: Animation,
     ) -> io::Result<Self> {
+        let clips = animation.clips.keys().cloned().collect();
+        self.contents = ron::to_string(&initial_controller(clips)).map_err(io::Error::other)?;
         let before_ron = ron::to_string(&animation).map_err(io::Error::other)?;
         let before_transient_state =
             capture_component_transient_state(Animation::TYPE_NAME, &animation);
@@ -441,17 +443,37 @@ fn rollback_asset(
     Ok(())
 }
 
-fn initial_controller() -> AnimationController {
-    AnimationController {
-        entry_state: AnimationStateId(0),
-        any_state_position: ControllerNodePosition { x: -240.0, y: 0.0 },
-        states: vec![AnimationState {
-            id: AnimationStateId(0),
-            name: "Idle".to_owned(),
-            clip: ClipId::Idle,
+fn initial_controller(mut clips: Vec<ClipId>) -> AnimationController {
+    if clips.is_empty() {
+        clips.push(ClipId::Idle);
+    }
+    clips.sort_by_key(ClipId::canonical_name);
+
+    let states = clips
+        .into_iter()
+        .enumerate()
+        .map(|(index, clip)| AnimationState {
+            id: AnimationStateId(index as u32),
+            name: clip.canonical_name(),
+            clip,
             playback: ControllerPlayback::Loop,
-            position: ControllerNodePosition { x: 0.0, y: 0.0 },
-        }],
+            position: ControllerNodePosition {
+                x: (index % 3) as f32 * 320.0,
+                y: (index / 3) as f32 * 180.0,
+            },
+        })
+        .collect::<Vec<_>>();
+    let entry_state = states
+        .iter()
+        .find(|state| state.clip == ClipId::Idle)
+        .or_else(|| states.first())
+        .map(|state| state.id)
+        .unwrap_or(AnimationStateId(0));
+
+    AnimationController {
+        entry_state,
+        any_state_position: ControllerNodePosition { x: -240.0, y: 0.0 },
+        states,
         transitions: Vec::new(),
     }
 }

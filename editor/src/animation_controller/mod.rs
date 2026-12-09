@@ -1,7 +1,10 @@
+mod actions;
 mod canvas;
 mod document;
+mod drag;
 mod geometry;
 mod interaction;
+mod selection;
 pub(crate) mod inspector;
 
 #[cfg(test)]
@@ -10,6 +13,9 @@ mod tests;
 use self::interaction::GraphInteraction;
 use crate::app::{Editor, EditorMode, SubEditor};
 use crate::canvas::grid_shader::GridRenderer;
+use crate::commands::animation_controller::graph_operations::apply_graph_edit;
+use crate::commands::animation_controller::EditAnimationControllerCmd;
+use crate::editor_global::{push_command, push_toast};
 use crate::game::GameEditorSubmode;
 use crate::gui::gui_constants::inspector as inspector_metrics;
 use crate::gui::inspector::shell::Inspector;
@@ -39,6 +45,10 @@ pub(crate) struct AnimationControllerEditor {
 }
 
 impl AnimationControllerEditor {
+    pub(crate) fn has_graph_selection(&self) -> bool {
+        self.interaction.has_selection()
+    }
+
     fn new() -> Self {
         Self {
             document: None,
@@ -70,15 +80,41 @@ impl AnimationControllerEditor {
 
     pub(crate) fn update(
         &mut self,
-        ctx: &WgpuContext,
+        ctx: &mut WgpuContext,
         camera: &mut Camera2D,
         ui_blocked: bool,
     ) {
         let Some(document) = self.document.as_ref() else {
             return;
         };
-        self.interaction
-            .update(ctx, camera, &document.controller, ui_blocked);
+        self.interaction.clear_position_preview();
+        let controller_id = document.controller_id();
+        let Some(edit) = self
+            .interaction
+            .update(ctx, camera, document.controller(), ui_blocked)
+        else {
+            return;
+        };
+        let Some(document) = self.document.as_ref() else {
+            return;
+        };
+        let controller_before = document.controller().clone();
+        match apply_graph_edit(&controller_before, edit) {
+            Ok(result) if result.controller != controller_before => {
+                self.interaction.apply_edit_result(
+                    &result.edit,
+                    result.created_state_id,
+                    result.created_transition_id,
+                );
+                push_command(Box::new(EditAnimationControllerCmd::new(
+                    controller_id,
+                    controller_before,
+                    result.controller,
+                )));
+            }
+            Ok(_) => {}
+            Err(error) => push_toast(format!("Animation controller edit failed: {error}"), 3.0),
+        }
     }
 
     pub(crate) fn draw(

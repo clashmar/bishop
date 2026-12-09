@@ -160,7 +160,17 @@ fn animation_controller_asset_create_assign_undo_redo_restores_animation_state(
     let entity = Entity(701);
     let mode = EditorMode::Room(RoomId(1));
     let mut animation = Animation::default();
-    animation.clips.insert(ClipId::Idle, ClipDef::default());
+    let clip_ids = [
+        ClipId::Idle,
+        ClipId::Walk,
+        ClipId::Run,
+        ClipId::Jump,
+        ClipId::Fall,
+        ClipId::Custom("Fidget".to_owned()),
+    ];
+    for clip_id in &clip_ids {
+        animation.clips.insert(clip_id.clone(), ClipDef::default());
+    }
     animation.controller = Some(AnimationControllerId(50));
     animation.controller_runtime = Some(AnimationControllerRuntime {
         controller_id: AnimationControllerId(50),
@@ -188,6 +198,22 @@ fn animation_controller_asset_create_assign_undo_redo_restores_animation_state(
         assert_eq!(assigned.controller_runtime, None);
         assert!(!assigned.controller_override);
     });
+    let seeded_controller: AnimationController = ron::from_str(&fs::read_to_string(&full_path)?)?;
+    let seeded_clips = seeded_controller
+        .states
+        .iter()
+        .map(|state| state.clip.clone())
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(seeded_clips, clip_ids.iter().cloned().collect());
+    assert_eq!(seeded_controller.states.len(), clip_ids.len());
+    assert_eq!(
+        seeded_controller
+            .states
+            .iter()
+            .find(|state| state.id == seeded_controller.entry_state)
+            .map(|state| &state.clip),
+        Some(&ClipId::Idle)
+    );
 
     command.undo();
     assert!(!full_path.exists());

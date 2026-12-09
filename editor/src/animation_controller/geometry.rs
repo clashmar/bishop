@@ -6,6 +6,7 @@ use engine_core::animation::controller::{
 
 const STATE_NODE_SIZE: Vec2 = Vec2::new(208.0, 96.0);
 const ANY_STATE_NODE_SIZE: Vec2 = Vec2::new(152.0, 64.0);
+pub(crate) const GRAPH_PORT_HIT_RADIUS: f32 = 14.0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GraphNode {
@@ -94,6 +95,43 @@ pub(crate) fn any_state_node_bounds(position: ControllerNodePosition) -> Rect {
     node_bounds(position, ANY_STATE_NODE_SIZE)
 }
 
+pub(crate) fn state_input_port_position(position: ControllerNodePosition) -> Vec2 {
+    let bounds = state_node_bounds(position);
+    Vec2::new(bounds.x, bounds.y + bounds.h / 2.0)
+}
+
+pub(crate) fn state_output_port_position(position: ControllerNodePosition) -> Vec2 {
+    let bounds = state_node_bounds(position);
+    Vec2::new(bounds.x + bounds.w, bounds.y + bounds.h / 2.0)
+}
+
+pub(crate) fn any_state_output_port_position(position: ControllerNodePosition) -> Vec2 {
+    let bounds = any_state_node_bounds(position);
+    Vec2::new(bounds.x + bounds.w, bounds.y + bounds.h / 2.0)
+}
+
+pub(crate) fn hit_test_state_input_port(
+    controller: &AnimationController,
+    position: Vec2,
+    radius: f32,
+) -> Option<AnimationStateId> {
+    controller.states.iter().find_map(|state| {
+        (state_input_port_position(state.position).distance(position) <= radius)
+            .then_some(state.id)
+    })
+}
+
+pub(crate) fn hit_test_state_output_port(
+    controller: &AnimationController,
+    position: Vec2,
+    radius: f32,
+) -> Option<AnimationStateId> {
+    controller.states.iter().find_map(|state| {
+        (state_output_port_position(state.position).distance(position) <= radius)
+            .then_some(state.id)
+    })
+}
+
 pub(crate) fn fit_camera_to_controller(
     camera: &mut Camera2D,
     controller: &AnimationController,
@@ -137,37 +175,50 @@ pub(crate) fn transition_endpoints(
     source: TransitionSource,
     target: AnimationStateId,
 ) -> Option<(Vec2, Vec2)> {
-    let (source_position, source_size) = match source {
-        TransitionSource::Any => (controller.any_state_position, ANY_STATE_NODE_SIZE),
-        TransitionSource::State(state_id) => (
+    transition_endpoints_with_positions(controller, source, target, &[])
+}
+
+pub(crate) fn transition_endpoints_with_positions(
+    controller: &AnimationController,
+    source: TransitionSource,
+    target: AnimationStateId,
+    positions: &[(GraphNode, ControllerNodePosition)],
+) -> Option<(Vec2, Vec2)> {
+    let any_position = positions
+        .iter()
+        .find(|(node, _)| *node == GraphNode::AnyState)
+        .map(|(_, position)| *position)
+        .unwrap_or(controller.any_state_position);
+    let source_position = match source {
+        TransitionSource::Any => any_state_output_port_position(any_position),
+        TransitionSource::State(state_id) => {
+            let position = positions
+                .iter()
+                .find(|(node, _)| *node == GraphNode::State(state_id))
+                .map(|(_, position)| *position)
+                .or_else(|| {
+                    controller
+                        .states
+                        .iter()
+                        .find(|state| state.id == state_id)
+                        .map(|state| state.position)
+                })?;
+            state_output_port_position(position)
+        }
+    };
+    let target_position = positions
+        .iter()
+        .find(|(node, _)| *node == GraphNode::State(target))
+        .map(|(_, position)| *position)
+        .or_else(|| {
             controller
                 .states
                 .iter()
-                .find(|state| state.id == state_id)?
-                .position,
-            STATE_NODE_SIZE,
-        ),
-    };
-    let target_position = controller
-        .states
-        .iter()
-        .find(|state| state.id == target)?
-        .position;
-    let source = position_vec(source_position);
-    let target = position_vec(target_position);
-    let direction = target - source;
-    if direction.length_squared() <= f32::EPSILON {
-        return None;
-    }
-    let source_edge = edge_point(source, direction, source_size);
-    let target_edge = edge_point(target, -direction, STATE_NODE_SIZE);
-    Some((source_edge, target_edge))
-}
-
-fn edge_point(center: Vec2, direction: Vec2, size: Vec2) -> Vec2 {
-    let half_size = size / 2.0;
-    let scale = 1.0 / (direction.x.abs() / half_size.x).max(direction.y.abs() / half_size.y);
-    center + direction * scale
+                .find(|state| state.id == target)
+                .map(|state| state.position)
+        })?;
+    let target_port = state_input_port_position(target_position);
+    (source_position != target_port).then_some((source_position, target_port))
 }
 
 fn point_segment_distance_squared(point: Vec2, start: Vec2, end: Vec2) -> f32 {
@@ -213,8 +264,4 @@ fn segment_intersects_rect(start: Vec2, end: Vec2, rect: Rect) -> bool {
         }
     }
     true
-}
-
-fn position_vec(position: ControllerNodePosition) -> Vec2 {
-    Vec2::new(position.x, position.y)
 }

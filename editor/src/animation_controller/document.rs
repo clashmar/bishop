@@ -30,6 +30,25 @@ impl AnimationControllerDocument {
         self.controller_id
     }
 
+    pub(crate) fn controller(&self) -> &AnimationController {
+        &self.controller
+    }
+
+    pub(crate) fn replace_controller(
+        &mut self,
+        controller_id: AnimationControllerId,
+        controller: AnimationController,
+    ) -> io::Result<()> {
+        if self.controller_id != controller_id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "controller snapshot does not match the open document",
+            ));
+        }
+        self.controller = controller;
+        Ok(())
+    }
+
     /// Serializes the current model back to its registered resource path.
     pub(crate) fn save(&self) -> io::Result<()> {
         let contents = ron::to_string(&self.controller).map_err(io::Error::other)?;

@@ -267,9 +267,13 @@ impl Editor {
                 }
             }
             EditorMode::AnimationController(_) => {
+                let had_graph_selection = self.animation_controller_editor.has_graph_selection();
                 self.animation_controller_editor
                     .update(ctx, &mut self.camera, ui_blocked);
-                if escape::escape_available_for_editor() && !input_is_focused() {
+                if escape::escape_available_for_editor()
+                    && !input_is_focused()
+                    && !had_graph_selection
+                {
                     self.navigate_back(ctx);
                 }
             }

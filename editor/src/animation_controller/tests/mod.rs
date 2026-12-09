@@ -1,5 +1,6 @@
 mod document_tests;
 mod graph_geometry_tests;
+mod interaction_tests;
 mod selection_tests;
 mod shared_chrome_tests;
 
