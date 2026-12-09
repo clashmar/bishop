@@ -206,7 +206,7 @@ impl Drop for PassProgram {
     }
 }
 
-unsafe fn link_program(
+pub(super) unsafe fn link_program(
     gl: &glow::Context,
     vertex_source: &str,
     fragment_source: &str,

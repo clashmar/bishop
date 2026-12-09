@@ -19,6 +19,7 @@ mod program;
 mod spot;
 
 use occlusion::OcclusionMaskRenderer;
+pub(super) use program::link_program;
 use program::{PassKind, PassProgram};
 
 pub(super) const VERTEX_SHADER: &str = "#version 300 es

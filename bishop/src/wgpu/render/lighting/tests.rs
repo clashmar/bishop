@@ -1,6 +1,15 @@
 use super::FULLSCREEN_QUAD_CAMERA_SIZE;
 use std::path::Path;
 
+fn normalize_line_endings(source: &str) -> String {
+    source.replace("\r\n", "\n")
+}
+
+#[test]
+fn shader_source_line_endings_normalize_crlf() {
+    assert_eq!(normalize_line_endings("first\r\nsecond\r\n"), "first\nsecond\n");
+}
+
 #[test]
 fn normalized_quad_camera_maps_its_unit_square_across_clip_space() {
     let projection = glam::Mat4::orthographic_rh(
@@ -152,8 +161,8 @@ fn beam_light_sources_shade_opaque_pixels_without_normal_map_inputs() {
 fn directional_light_is_uniform_and_casts_target_bounded_parallel_shadows_on_both_backends() {
     let wgsl_direct = backend_source("wgpu/render/shaders/directional_light.wgsl");
     let webgl_direct = backend_source("web/lighting/directional.rs");
-    let wgsl_occlusion = include_str!("../shaders/occlusion.wgsl");
-    let webgl_occlusion = backend_source("web/lighting/occlusion.rs");
+    let wgsl_occlusion = normalize_line_endings(include_str!("../shaders/occlusion.wgsl"));
+    let webgl_occlusion = normalize_line_endings(&backend_source("web/lighting/occlusion.rs"));
 
     assert!(wgsl_direct.contains("params.color_intensity.rgb * params.color_intensity.a * visibility"));
     assert!(!wgsl_direct.contains("radial_falloff"));
