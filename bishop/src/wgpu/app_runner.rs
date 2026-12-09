@@ -16,7 +16,7 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 use super::context::WgpuContext;
 use super::exec::poll_once;
-use crate::window::{IconData, WindowConfig, WindowIcon};
+use crate::window::{IconData, WindowConfig, WindowIcon, WindowMode};
 use crate::BishopApp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,10 +85,11 @@ impl<A: BishopApp + 'static> ApplicationHandler for WgpuAppRunner<A> {
             return;
         }
 
-        let fullscreen = if self.config.fullscreen {
-            Some(Fullscreen::Borderless(None))
-        } else {
-            None
+        let fullscreen = match self.config.mode {
+            WindowMode::Windowed => None,
+            WindowMode::BorderlessFullscreen | WindowMode::ExclusiveFullscreen => {
+                Some(Fullscreen::Borderless(None))
+            }
         };
 
         let mut attrs = Window::default_attributes()
@@ -115,7 +116,10 @@ impl<A: BishopApp + 'static> ApplicationHandler for WgpuAppRunner<A> {
         apply_native_icons(&window, &self.config);
 
         match WgpuContext::new_sync(window.clone()) {
-            Ok(ctx) => self.ctx = Some(Rc::new(RefCell::new(ctx))),
+            Ok(mut ctx) => {
+                ctx.set_window_mode(self.config.mode, self.config.width, self.config.height);
+                self.ctx = Some(Rc::new(RefCell::new(ctx)));
+            }
             Err(e) => {
                 eprintln!("Failed to create WgpuContext: {e}");
                 event_loop.exit();

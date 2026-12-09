@@ -3,10 +3,6 @@ engine.game_manager = GameManager
 
 require("save_manager")
 
--- Activates listeners for audio setting sliders
-local AudioSettings = require("audio_settings")
-AudioSettings:init()
-
 -- Load and activate the game theme at startup
 engine.theme.activate(require("bishop_theme"))
 

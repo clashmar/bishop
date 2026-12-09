@@ -228,6 +228,7 @@ impl PrefabEditor {
         let inspector_ctx = InspectorContext {
             command_mode: EditorMode::Prefab(self.prefab_id),
             show_linked_prefab_metadata: false,
+            copy_selection_handled_by_host: false,
             hide_room_only_components: true,
             selected_create_parent: self.selected_create_parent(),
             game_name: None,

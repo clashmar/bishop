@@ -2,22 +2,29 @@ use bishop::prelude::*;
 use bishop::BishopApp;
 use engine_core::logging::{init_runtime_telemetry, omni_info};
 use game_lib::engine::Engine;
-use game_lib::startup::{runtime_icon_for_current_exe, StartupController, StartupIntent, StartupRequest};
+use game_lib::startup::{
+    load_runtime_settings_for_executable, runtime_icon_for_current_exe, RuntimeSettingsHandle,
+    StartupController, StartupIntent, StartupRequest,
+};
 use std::any::Any;
+use std::cell::RefCell;
 use std::env;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 use std::path::Path;
 
 /// Wrapper struct for running the game via BishopApp.
 struct GameApp {
+    runtime_settings: RuntimeSettingsHandle,
     engine: Option<Engine>,
     startup: Option<StartupController>,
     current_startup_request: Option<StartupRequest>,
 }
 
 impl GameApp {
-    fn new() -> Self {
+    fn new(runtime_settings: RuntimeSettingsHandle) -> Self {
         Self {
+            runtime_settings,
             engine: None,
             startup: None,
             current_startup_request: None,
@@ -31,7 +38,10 @@ impl BishopApp for GameApp {
         let _ = ctx;
         let request = StartupRequest::game();
         self.current_startup_request = Some(request.clone());
-        self.startup = Some(StartupController::from_request(request));
+        self.startup = Some(StartupController::from_request(
+            request,
+            self.runtime_settings.clone(),
+        ));
     }
 
     async fn frame(&mut self, ctx: PlatformContext) {
@@ -75,7 +85,10 @@ impl GameApp {
 
         self.current_startup_request = Some(next_request.clone());
         self.engine = None;
-        self.startup = Some(StartupController::from_request(next_request));
+        self.startup = Some(StartupController::from_request(
+            next_request,
+            self.runtime_settings.clone(),
+        ));
     }
 }
 
@@ -96,15 +109,14 @@ fn main() -> Result<(), RunError> {
 
     let icon = runtime_icon_for_current_exe();
 
-    let mut config = WindowConfig::new(window_title)
-        .with_fullscreen(true)
-        .with_resizable(true);
+    let runtime_settings = Rc::new(RefCell::new(load_runtime_settings_for_executable()));
+    let mut config = runtime_settings.borrow().window_config(window_title);
 
     if let Some(icon) = icon {
         config = config.with_icon(icon);
     }
 
-    let app = GameApp::new();
+    let app = GameApp::new(runtime_settings);
     run_with_global_error_handler(config, app, &telemetry.log_dir)
 }
 

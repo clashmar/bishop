@@ -7,6 +7,7 @@ mod state;
 
 use self::alt_copy::{enter_alt_copy_mode, exit_alt_copy_mode};
 use self::box_selection::finish_box_selection;
+pub(crate) use self::box_selection::draw_box_selection_preview;
 use self::drag_motion::step_active_entity_drag;
 use self::keyboard_movement::{move_selected_entities, room_movement_shortcuts_blocked};
 use self::pointer_down::try_begin_pointer_interaction;

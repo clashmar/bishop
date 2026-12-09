@@ -1,12 +1,14 @@
 use crate::engine::Engine;
 use crate::game_global::drain_commands;
 use crate::scripting::modules::entity_module::lua_entity_handle;
+use crate::scripting::modules::settings_module::SettingsModule;
+use crate::startup::{RuntimeDisplayModesHandle, RuntimeSettingsHandle};
 use engine_core::constants::paths;
 use engine_core::ecs::{get_children, Active, Ecs, Entity, Script, ScriptId};
 use engine_core::game::Game;
 use engine_core::logging::omni_error;
 use engine_core::scripting::{
-    EventBus, LuaModuleRegistry, ScriptManager, register_runtime_modules,
+    EventBus, LuaModule, LuaModuleRegistry, ScriptManager, register_runtime_modules,
 };
 use engine_core::storage::{ResourceSource, scripts_folder};
 use engine_core::scripting::lua_constants::{lua_engine, lua_entity, lua_files, lua_globals};
@@ -15,6 +17,7 @@ use mlua::Lua;
 use mlua::{Function, Table, Value};
 use std::fs;
 use std::sync::Arc;
+use uuid::Uuid;
 
 /// Registry key for the global update function from main.lua.
 const GLOBAL_UPDATE_KEY: &str = "__global_update";
@@ -24,9 +27,18 @@ pub struct ScriptSystem;
 
 impl ScriptSystem {
     /// Initialize the script system.
-    pub fn init(lua: &Lua, event_bus: &EventBus) {
+    pub fn init(
+        lua: &Lua,
+        event_bus: &EventBus,
+        runtime_settings: RuntimeSettingsHandle,
+        display_modes: RuntimeDisplayModesHandle,
+        game_id: Uuid,
+    ) {
         if let Err(e) = register_runtime_modules(lua, event_bus) {
             omni_error!("Lua module registration failed: {e}");
+        }
+        if let Err(error) = SettingsModule::new(runtime_settings, display_modes, game_id).register(lua) {
+            omni_error!("Lua settings module registration failed: {error}");
         }
 
         if let Err(e) = Self::register_game_modules(lua) {
@@ -45,8 +57,16 @@ impl ScriptSystem {
     }
 
     /// Initializes runtime Lua against prefetched authored files, surfacing startup errors.
-    pub fn init_from_source(lua: &Lua, event_bus: &EventBus, source: &ResourceSource) -> LuaResult<()> {
+    pub fn init_from_source(
+        lua: &Lua,
+        event_bus: &EventBus,
+        source: &ResourceSource,
+        runtime_settings: RuntimeSettingsHandle,
+        display_modes: RuntimeDisplayModesHandle,
+        game_id: Uuid,
+    ) -> LuaResult<()> {
         register_runtime_modules(lua, event_bus)?;
+        SettingsModule::new(runtime_settings, display_modes, game_id).register(lua)?;
         Self::register_game_modules(lua)?;
         Self::load_main(lua, Some(source))?;
         Self::register_global_update(lua)

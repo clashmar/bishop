@@ -8,7 +8,12 @@ use self::asset::browser_entry_mode;
 use crate::engine::{Engine, EngineBuilder, EngineEntryMode, GameInstance, PreparedGameInstance};
 use crate::save_system::SaveStoreHandle;
 use crate::scripting::script_system::ScriptSystem;
+use crate::startup::{
+    load_runtime_settings, RuntimeDisplayModesHandle, RuntimeSettingsHandle,
+};
 use bishop::prelude::{PlatformContext, TextureLoader};
+#[cfg(target_arch = "wasm32")]
+use bishop::window::Window;
 use engine_core::assets::AssetKey;
 use engine_core::game::Game;
 use engine_core::scripting::install_prefetched;
@@ -20,6 +25,8 @@ use std::rc::Rc;
 pub struct PreparedBrowserGame {
     pub(crate) builder: EngineBuilder,
     pub(crate) prepared: PreparedGameInstance,
+    runtime_settings: RuntimeSettingsHandle,
+    display_modes: RuntimeDisplayModesHandle,
 }
 
 /// Validates authored resources and prepares the existing game instance for browser play.
@@ -52,15 +59,30 @@ fn prepare_browser_game_with_entry_mode(
 ) -> Result<PreparedBrowserGame, String> {
     game.runtime_source = Some(source.clone());
     let builder = browser_builder(&source, entry_mode, save_store)?;
+    let runtime_settings = Rc::new(RefCell::new(load_runtime_settings(game.id)));
+    let display_modes = Rc::new(RefCell::new(Vec::new()));
+    let game_id = game.id;
     let mut prepared = GameInstance::prepare_loaded_game(&builder.lua, game)?;
     load_startup_textures(&mut prepared, textures)?;
 
-    ScriptSystem::init_from_source(&builder.lua, &prepared.game.script_manager.event_bus, &source)
-        .map_err(|error| format!("startup main.lua: {error}"))?;
+    ScriptSystem::init_from_source(
+        &builder.lua,
+        &prepared.game.script_manager.event_bus,
+        &source,
+        runtime_settings.clone(),
+        display_modes.clone(),
+        game_id,
+    )
+    .map_err(|error| format!("startup main.lua: {error}"))?;
     let game_ctx = prepared.game.ctx_mut();
     ScriptSystem::activate_entity_scripts(&builder.lua, game_ctx.ecs, game_ctx.script_manager)
         .map_err(|error| format!("activate startup entity scripts: {error}"))?;
-    Ok(PreparedBrowserGame { builder, prepared })
+    Ok(PreparedBrowserGame {
+        builder,
+        prepared,
+        runtime_settings,
+        display_modes,
+    })
 }
 
 /// Assembles the prepared game with the real Bishop browser context and Engine.
@@ -68,9 +90,15 @@ pub fn assemble_browser_game(
     ctx: PlatformContext,
     prepared: PreparedBrowserGame,
 ) -> Result<Engine, String> {
-    let PreparedBrowserGame { mut builder, prepared } = prepared;
+    let PreparedBrowserGame {
+        mut builder,
+        prepared,
+        runtime_settings,
+        display_modes,
+    } = prepared;
     let instance = {
         let mut context = ctx.borrow_mut();
+        *display_modes.borrow_mut() = context.available_display_modes();
         GameInstance::from_prepared(&mut *context, prepared, &mut builder.camera_manager)
     };
     let game_instance = Rc::new(RefCell::new(instance));
@@ -78,7 +106,7 @@ pub fn assemble_browser_game(
         builder.save_providers.clone(), builder.pending_quit_to_title.clone(),
         builder.save_store.clone(),
     );
-    let mut engine = builder.into_engine(game_instance, ctx, save_runtime, false)?;
+    let mut engine = builder.into_engine(game_instance, ctx, save_runtime, false, runtime_settings)?;
     engine.rebuild_camera_from_loaded_state();
     Ok(engine)
 }

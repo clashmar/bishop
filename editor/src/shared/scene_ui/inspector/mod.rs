@@ -7,7 +7,7 @@ use crate::app::EditorMode;
 use bishop::prelude::*;
 use bishop::text::FontId;
 use engine_core::game::GameCtxMut;
-use engine_core::worlds::WorldId;
+use engine_core::worlds::{RoomId, WorldId};
 use engine_core::ecs::*;
 
 pub use entity_inspector::EntityInspector;
@@ -90,6 +90,8 @@ pub struct InspectorContext {
     pub command_mode: EditorMode,
     /// Whether linked prefab metadata is visible in the inspector.
     pub show_linked_prefab_metadata: bool,
+    /// Whether the host handles copying the selected entity set.
+    pub copy_selection_handled_by_host: bool,
     /// Whether room/runtime-only components should be hidden from addable lists.
     pub hide_room_only_components: bool,
     /// Parent to use for the selected-entity `+ Entity` affordance.
@@ -147,6 +149,7 @@ pub enum InspectorHostAction {
     SetStartWorld(WorldId),
     SetGameDefaultFont(Option<FontId>),
     RenameWorld(String),
+    DeleteRooms(Vec<RoomId>),
     /// Requests the world editor to centre its camera on the given entity.
     FocusWorldEditor(Entity),
     ToggleRoomZoneTool,

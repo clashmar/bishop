@@ -49,7 +49,6 @@ pub enum EditorAction {
     ViewResourcesPanel,
     ViewWorldArrows,
     // Options actions
-    WorldSettings,
     EditorSettings,
     InputBindings,
     // Editors actions
@@ -80,7 +79,6 @@ impl EditorAction {
             EditorAction::ViewResourcesPanel => "Resources".to_string(),
             EditorAction::ViewWorldArrows => "World Arrows".to_string(),
             EditorAction::Rename => "Rename Prefab".to_string(),
-            EditorAction::WorldSettings => "World Settings".to_string(),
             EditorAction::EditorSettings => "Editor Settings".to_string(),
             EditorAction::InputBindings => "Input Bindings".to_string(),
             EditorAction::OpenMenuEditor => "Menu Editor".to_string(),
@@ -181,9 +179,6 @@ impl EditorAction {
             }
             EditorAction::ViewPrefabBrowserPanel => matches!(editor_mode, EditorMode::Prefab(_)),
             EditorAction::ViewPrefabPalettePanel => matches!(editor_mode, EditorMode::Room(_)),
-            EditorAction::WorldSettings => {
-                matches!(editor_mode, EditorMode::World(_) | EditorMode::Room(_))
-            }
             EditorAction::OpenMenuEditor | EditorAction::OpenPrefabEditor => {
                 !matches!(editor_mode, EditorMode::Menu | EditorMode::Prefab(_))
             }
@@ -468,7 +463,6 @@ fn options_actions_for_mode(editor_mode: EditorMode) -> Vec<EditorAction> {
     [
         EditorAction::EditorSettings,
         EditorAction::InputBindings,
-        EditorAction::WorldSettings,
         EditorAction::Rename,
     ]
         .into_iter()

@@ -78,6 +78,7 @@ fn prefab_selected_entity_create_request_uses_selected_parent() {
     let ctx = InspectorContext {
         command_mode: EditorMode::Prefab(PrefabId(9)),
         show_linked_prefab_metadata: false,
+        copy_selection_handled_by_host: false,
         hide_room_only_components: true,
         selected_create_parent: Some(selected),
         game_name: None,
@@ -104,6 +105,7 @@ fn room_context_is_constructed() {
         event_tags: Vec::new(),
         room_zone_tool_active: false,
         room_zones_visible: false,
+        copy_selection_handled_by_host: false,
     };
 
     assert_eq!(ctx.selected_create_parent, None);
@@ -136,6 +138,7 @@ fn room_zone_visibility_context_carries_flag() {
         event_tags: Vec::new(),
         room_zone_tool_active: false,
         room_zones_visible: true,
+        copy_selection_handled_by_host: false,
     };
 
     assert!(ctx.room_zones_visible);
@@ -312,6 +315,7 @@ fn inspector_context(command_mode: EditorMode) -> InspectorContext {
     InspectorContext {
         command_mode,
         show_linked_prefab_metadata: false,
+        copy_selection_handled_by_host: false,
         hide_room_only_components: false,
         selected_create_parent: None,
         game_name: None,
@@ -434,7 +438,7 @@ fn inspector_strip_cycle_controls_require_room_entity_candidates() {
 }
 
 #[test]
-fn inspector_strip_world_cycle_controls_require_multiple_worlds_in_game_worlds_view() {
+fn inspector_strip_world_cycle_controls_show_for_world_and_game_selection() {
     let mut inspector = Inspector::new();
     inspector.set_rect(Rect::new(100.0, 0.0, 350.0, 400.0));
     inspector.set_cycle_world_count(2);
@@ -453,8 +457,8 @@ fn inspector_strip_world_cycle_controls_require_multiple_worlds_in_game_worlds_v
 
     let world_editor =
         inspector.action_strip_layout(&inspector_context(EditorMode::World(WorldId(1))));
-    assert!(world_editor.cycle_previous_rect.is_none());
-    assert!(world_editor.cycle_next_rect.is_none());
+    assert!(world_editor.cycle_previous_rect.is_some());
+    assert!(world_editor.cycle_next_rect.is_some());
 
     inspector.set_cycle_world_count(1);
     let single_world = inspector.action_strip_layout(&inspector_context(EditorMode::Game(

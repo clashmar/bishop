@@ -33,3 +33,26 @@ function engine.menu.set_enabled(menu, element_name, enabled) end
 ---@return nil
 function engine.menu.set_visible(menu, element_name, visible) end
 
+--- Sets the initial value for a slider key without dispatching an event.
+---@param key string
+---@param value number
+---@return nil
+function engine.menu.set_slider_value(key, value) end
+
+---@class MenuDropdownOption
+---@field value string
+---@field label string
+
+--- Replaces the options for a named dropdown.
+---@param menu string|Menus
+---@param element_name string
+---@param options MenuDropdownOption[]
+---@return nil
+function engine.menu.set_dropdown_options(menu, element_name, options) end
+
+--- Sets a dropdown selection without dispatching an event.
+---@param key string
+---@param value string
+---@return nil
+function engine.menu.set_dropdown_value(key, value) end
+

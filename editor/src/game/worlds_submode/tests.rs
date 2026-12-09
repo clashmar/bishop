@@ -5,6 +5,7 @@ use super::{
     handle_pointer_down,
     world_entry_request,
     world_rect,
+    WorldsSubmode,
 };
 use crate::game::world_selection::WorldSelection;
 use bishop::prelude::{vec2, Camera2D, Rect};
@@ -76,6 +77,34 @@ fn worlds_submode_shift_double_click_does_not_request_world_entry() {
 
     assert!(selection.contains(world));
     assert_eq!(entry_request, None);
+}
+
+#[test]
+fn worlds_submode_marquee_highlights_intersecting_worlds() {
+    let mut submode = WorldsSubmode::default();
+    submode.begin_marquee(vec2(0.0, 0.0), vec2(0.0, 0.0));
+    submode.update_marquee(vec2(30.0, 30.0), vec2(4.0, 4.0));
+    assert!(!submode.marquee_intersects(Rect::new(25.0, 25.0, 20.0, 20.0)));
+
+    submode.update_marquee(vec2(30.0, 30.0), vec2(30.0, 30.0));
+    assert!(submode.marquee_intersects(Rect::new(25.0, 25.0, 20.0, 20.0)));
+    assert!(!submode.marquee_intersects(Rect::new(40.0, 40.0, 20.0, 20.0)));
+}
+
+#[test]
+fn worlds_submode_hover_highlight_is_suppressed_only_during_drags() {
+    let mut submode = WorldsSubmode::default();
+
+    assert!(submode.should_show_hover_highlight(true, false));
+    assert!(!submode.should_show_hover_highlight(true, true));
+
+    submode.begin_marquee(vec2(0.0, 0.0), vec2(0.0, 0.0));
+    assert!(submode.should_show_hover_highlight(true, false));
+    submode.update_marquee(vec2(30.0, 30.0), vec2(10.0, 0.0));
+    assert!(!submode.should_show_hover_highlight(true, false));
+
+    submode.cancel_marquee();
+    assert!(submode.should_show_hover_highlight(true, false));
 }
 
 #[test]

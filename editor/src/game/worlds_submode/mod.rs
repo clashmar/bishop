@@ -24,6 +24,7 @@ pub(super) struct WorldsSubmode {
     marquee_start_world: Option<Vec2>,
     marquee_start_screen: Option<Vec2>,
     marquee_current_world: Option<Vec2>,
+    marquee_current_screen: Option<Vec2>,
     world_drag_start_mouse: Option<Vec2>,
     world_drag_start_positions: Vec<(WorldId, Vec2)>,
 }
@@ -33,16 +34,56 @@ impl WorldsSubmode {
         self.marquee_start_world = Some(world_position);
         self.marquee_start_screen = Some(screen_position);
         self.marquee_current_world = Some(world_position);
+        self.marquee_current_screen = Some(screen_position);
     }
 
-    pub(super) fn update_marquee(&mut self, world_position: Vec2) {
-        if self.marquee_start_world.is_some() {
+    pub(super) fn update_marquee(&mut self, world_position: Vec2, screen_position: Vec2) {
+        if self.is_marquee_active() {
             self.marquee_current_world = Some(world_position);
+            self.marquee_current_screen = Some(screen_position);
         }
     }
 
     pub(super) fn is_marquee_active(&self) -> bool {
         self.marquee_start_world.is_some()
+    }
+
+    pub(super) fn is_marquee_dragging(&self) -> bool {
+        match (self.marquee_start_screen, self.marquee_current_screen) {
+            (Some(start), Some(end)) => box_selection_drag_started(start, end),
+            _ => false,
+        }
+    }
+
+    pub(super) fn cancel_marquee(&mut self) {
+        self.marquee_start_world = None;
+        self.marquee_start_screen = None;
+        self.marquee_current_world = None;
+        self.marquee_current_screen = None;
+    }
+
+    pub(super) fn marquee_intersects(&self, bounds: Rect) -> bool {
+        self.is_marquee_dragging()
+            && self.marquee_rect()
+                .is_some_and(|marquee| rects_intersect(marquee, bounds))
+    }
+
+    pub(super) fn should_show_hover_highlight(
+        &self,
+        pointer_is_over_world: bool,
+        canvas_is_blocked: bool,
+    ) -> bool {
+        pointer_is_over_world
+            && !canvas_is_blocked
+            && !self.is_world_drag_active()
+            && !self.is_marquee_dragging()
+    }
+
+    fn marquee_rect(&self) -> Option<Rect> {
+        Some(rect_from_two_points(
+            self.marquee_start_world?,
+            self.marquee_current_world?,
+        ))
     }
 
     pub(super) fn finish_marquee(
@@ -52,12 +93,12 @@ impl WorldsSubmode {
         end_screen: Vec2,
         world_bounds: &[(WorldId, Rect)],
     ) -> bool {
-        let (Some(start_world), Some(start_screen)) =
-            (self.marquee_start_world.take(), self.marquee_start_screen.take())
-        else {
+        let start_world = self.marquee_start_world;
+        let start_screen = self.marquee_start_screen;
+        self.cancel_marquee();
+        let (Some(start_world), Some(start_screen)) = (start_world, start_screen) else {
             return false;
         };
-        self.marquee_current_world = None;
 
         apply_marquee(
             selection,
@@ -70,6 +111,9 @@ impl WorldsSubmode {
     }
 
     pub(super) fn draw_marquee(&self, ctx: &mut WgpuContext, grid_size: f32) {
+        if !self.is_marquee_dragging() {
+            return;
+        }
         if let (Some(start), Some(end)) = (self.marquee_start_world, self.marquee_current_world) {
             draw_selection_box(ctx, start, end, grid_size);
         }

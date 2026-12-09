@@ -12,6 +12,10 @@ local Menu = {
     },
     Settings = {
         Id = "settings",
+        DisplayModeLabel = "display_mode_label",
+        WindowMode = "window_mode",
+        ResolutionLabel = "resolution_label",
+        Resolution = "resolution",
     },
     Title = {
         Id = "title",

@@ -202,6 +202,7 @@ impl MenuEditor {
             child: None,
         };
         let mut slider_values = HashMap::new();
+        let mut dropdown_values = HashMap::new();
         let text_manager = TextManager::default();
 
         let editor_theme = get_theme();
@@ -216,6 +217,7 @@ impl MenuEditor {
             rect,
             &focus,
             &mut slider_values,
+            &mut dropdown_values,
             &text_manager,
             text_settings,
             font_manager,
@@ -252,6 +254,9 @@ impl MenuEditor {
             }
             MenuElementKind::Panel(_) => {
                 self.draw_panel(frame, element, element_rect, is_selected);
+            }
+            MenuElementKind::Dropdown(_) => {
+                self.draw_dropdown(frame, element, element_rect, is_selected);
             }
         }
 

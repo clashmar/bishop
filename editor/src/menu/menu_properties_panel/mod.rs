@@ -26,6 +26,7 @@ pub struct PropertiesWidgetIds {
     pub(crate) action_id: WidgetId,
     pub(crate) action_param_id: WidgetId,
     pub(crate) enabled_when_id: WidgetId,
+    pub(crate) setting_binding_id: WidgetId,
     pub(crate) z_order_id: WidgetId,
     pub(crate) pos_x_id: WidgetId,
     pub(crate) pos_y_id: WidgetId,
@@ -56,6 +57,15 @@ pub struct PropertiesWidgetIds {
     pub(crate) slider_max_id: WidgetId,
     pub(crate) slider_step_id: WidgetId,
     pub(crate) slider_default_id: WidgetId,
+    pub(crate) dropdown_key_id: WidgetId,
+    pub(crate) dropdown_default_id: WidgetId,
+    pub(crate) dropdown_options: Vec<DropdownOptionWidgetIds>,
+}
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct DropdownOptionWidgetIds {
+    pub(crate) value: WidgetId,
+    pub(crate) label: WidgetId,
 }
 
 /// Widget IDs for nav dropdowns.
@@ -183,6 +193,16 @@ impl MenuEditor {
                     blocked,
                     &rect,
                     asset_registry,
+                );
+            }
+            MenuElementKind::Dropdown(_) => {
+                self.draw_dropdown_properties(
+                    ctx,
+                    &mut y,
+                    content_x,
+                    content_w,
+                    blocked,
+                    &rect,
                 );
             }
         }

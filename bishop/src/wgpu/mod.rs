@@ -12,6 +12,7 @@ mod exec;
 mod impls;
 mod render;
 mod state;
+mod window_mode_transition;
 pub use context::WgpuContext;
 pub use exec::FrameFuture;
 pub use render::*;

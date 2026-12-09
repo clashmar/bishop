@@ -76,7 +76,8 @@ impl GameEditor {
         if self.worlds_submode.is_marquee_active() {
             let world_mouse = coord::mouse_world_pos(ctx, camera);
             let mouse_screen = ctx.mouse_position().into();
-            self.worlds_submode.update_marquee(world_mouse);
+            self.worlds_submode
+                .update_marquee(world_mouse, mouse_screen);
             if ctx.is_mouse_button_released(MouseButton::Left) {
                 let bounds = world_bounds(ctx, game);
                 if self.world_selection.primary().is_some() {
@@ -297,6 +298,7 @@ impl GameEditor {
         let game_default_font = game.text_settings.default_font;
         let inspector_context = InspectorContext {
             command_mode: EditorMode::Game(submode),
+            copy_selection_handled_by_host: false,
             game_name: Some(game_name),
             start_world_id,
             game_default_font,
@@ -446,6 +448,7 @@ impl GameEditor {
         ) else {
             return;
         };
+        self.worlds_submode.cancel_marquee();
         game.current_world_id = Some(world_id);
         if let Some(world) = game.get_world_mut(world_id) {
             self.center_topology_on_world(ctx, world);

@@ -101,6 +101,15 @@ fn game_options_menu_offers_input_bindings() {
 }
 
 #[test]
+fn world_settings_is_not_offered_in_the_options_menu() {
+    let actions = options_actions_for_mode(EditorMode::World(WorldId(1)));
+
+    assert!(!actions
+        .iter()
+        .any(|action| action.ui_label() == "World Settings"));
+}
+
+#[test]
 fn prefab_mode_shows_editor_settings_in_options_menu() {
     let actions = options_actions_for_mode(EditorMode::Prefab(PrefabId(7)));
 

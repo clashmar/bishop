@@ -4,6 +4,7 @@ use crate::theme::{set_theme, Theme, THEME_TEST_LOCK};
 use bishop::material::{BishopRenderTarget, LightVisibilityParams};
 use bishop::prelude::*;
 use bishop::types::Rect;
+use bishop::window::{DisplayMode, WindowMode};
 
 /// Captured text draw call for test assertions.
 pub struct DrawTextCall {
@@ -327,6 +328,14 @@ impl Window for WidgetTestContext {
 
     fn toggle_fullscreen(&mut self) -> bool {
         false
+    }
+
+    fn available_display_modes(&self) -> Vec<DisplayMode> {
+        Vec::new()
+    }
+
+    fn set_window_mode(&mut self, mode: WindowMode, _width: u32, _height: u32) -> WindowMode {
+        mode
     }
 
     fn is_fullscreen(&self) -> bool {

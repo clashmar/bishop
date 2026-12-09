@@ -37,7 +37,9 @@ impl MenuFocus {
                 continue;
             }
             match &element.kind {
-                MenuElementKind::Button(_) | MenuElementKind::Slider(_) => {
+                MenuElementKind::Button(_)
+                | MenuElementKind::Slider(_)
+                | MenuElementKind::Dropdown(_) => {
                     self.node = i;
                     return;
                 }
@@ -67,6 +69,11 @@ impl MenuFocus {
             }
             MenuElementKind::Slider(slider) => {
                 if let Some(target_idx) = Self::get_nav_target(&slider.nav_targets, dir) {
+                    self.enter_element(target_idx, dir, template);
+                }
+            }
+            MenuElementKind::Dropdown(dropdown) => {
+                if let Some(target_idx) = Self::get_nav_target(&dropdown.nav_targets, dir) {
                     self.enter_element(target_idx, dir, template);
                 }
             }
@@ -161,7 +168,9 @@ impl MenuFocus {
         }
 
         match &target_element.kind {
-            MenuElementKind::Button(_) | MenuElementKind::Slider(_) => {
+            MenuElementKind::Button(_)
+            | MenuElementKind::Slider(_)
+            | MenuElementKind::Dropdown(_) => {
                 self.node = target_idx;
                 self.child = None;
             }

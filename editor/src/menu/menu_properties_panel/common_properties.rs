@@ -2,7 +2,7 @@ use super::{FIELD_HEIGHT, LABEL_WIDTH, ROW_HEIGHT};
 use crate::menu::MenuEditor;
 use bishop::prelude::*;
 use engine_core::constants::{ui};
-use engine_core::menu::{MenuElement, MenuEnabledWhen};
+use engine_core::menu::{MenuElement, MenuEnabledWhen, RuntimeSettingBinding};
 use widgets::*;
 use engine_core::menu::elements::element_kind::ElementKind;
 
@@ -14,6 +14,7 @@ struct CommonState {
     z_order: i32,
     visible: bool,
     enabled_when: MenuEnabledWhen,
+    setting_binding: Option<RuntimeSettingBinding>,
     focusable: bool,
     type_label: &'static str,
 }
@@ -43,6 +44,7 @@ impl MenuEditor {
                 z_order: element.z_order,
                 visible: element.visible,
                 enabled_when: element.enabled_when,
+                setting_binding: element.setting_binding,
                 focusable: element.kind.is_focusable(),
                 type_label,
             }
@@ -85,6 +87,39 @@ impl MenuEditor {
             let mut visible_val = state.visible;
             if Checkbox::new(checkbox_rect, &mut visible_val).show(ctx) {
                 self.push_element_update(|el| el.visible = visible_val);
+            }
+        }
+        *y += ROW_HEIGHT;
+
+        if row_visible(*y, ROW_HEIGHT, clip) {
+            ctx.draw_text("Setting:", x, *y + 16.0, 12.0, Color::WHITE);
+            let bindings = [
+                None,
+                Some(RuntimeSettingBinding::MasterVolume),
+                Some(RuntimeSettingBinding::MusicVolume),
+                Some(RuntimeSettingBinding::SfxVolume),
+                Some(RuntimeSettingBinding::WindowMode),
+                Some(RuntimeSettingBinding::WindowResolution),
+            ];
+            let label = |binding: Option<RuntimeSettingBinding>| {
+                binding.map_or("None", RuntimeSettingBinding::ui_label)
+            };
+            let options: Vec<&str> = bindings.iter().copied().map(label).collect();
+            let field_rect = Rect::new(x + LABEL_WIDTH, *y, _w - LABEL_WIDTH, FIELD_HEIGHT);
+            if let Some(selected) = Dropdown::new(
+                self.properties_panel.widget_ids.setting_binding_id,
+                field_rect,
+                label(state.setting_binding),
+                &options,
+                |option| option.to_string(),
+            )
+            .suppressed(blocked)
+            .fixed_width()
+            .show(ctx)
+            {
+                if let Some(binding) = bindings.into_iter().find(|binding| label(*binding) == selected) {
+                    self.push_element_update(|element| element.setting_binding = binding);
+                }
             }
         }
         *y += ROW_HEIGHT;
@@ -225,18 +260,7 @@ impl MenuEditor {
                     && (matches!(commit_x, InputCommit::Previewing | InputCommit::Committed)
                         || matches!(commit_y, InputCommit::Previewing | InputCommit::Committed))
                 {
-                    let ti = self.current_template_index;
-                    let ei = self.primary_selected_index();
-                    if let (Some(ti), Some(ei)) = (ti, ei) {
-                        if let Some(element) = self
-                            .templates
-                            .get(ti)
-                            .and_then(|t| t.elements.get(ei).cloned())
-                        {
-                            self.drag_original_element = Some(element);
-                            self.drag_original_indices = Some((ti, ei));
-                        }
-                    }
+                    self.capture_element_update_snapshot();
                 }
 
                 if matches!(commit_x, InputCommit::Previewing)
@@ -338,18 +362,7 @@ impl MenuEditor {
                     && (matches!(commit_w, InputCommit::Previewing | InputCommit::Committed)
                         || matches!(commit_h, InputCommit::Previewing | InputCommit::Committed))
                 {
-                    let ti = self.current_template_index;
-                    let ei = self.primary_selected_index();
-                    if let (Some(ti), Some(ei)) = (ti, ei) {
-                        if let Some(element) = self
-                            .templates
-                            .get(ti)
-                            .and_then(|t| t.elements.get(ei).cloned())
-                        {
-                            self.drag_original_element = Some(element);
-                            self.drag_original_indices = Some((ti, ei));
-                        }
-                    }
+                    self.capture_element_update_snapshot();
                 }
 
                 if matches!(commit_w, InputCommit::Previewing)

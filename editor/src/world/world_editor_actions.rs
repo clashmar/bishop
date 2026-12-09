@@ -1,56 +1,52 @@
-use crate::editor_global::push_toast;
+use crate::commands::room::{CreateRoomCmd, DeleteRoomsCmd, MoveRoomsCmd};
+use crate::editor_global::{push_command, push_toast};
+use crate::world::coord::round_to_grid;
 use crate::world::world_editor::WorldEditor;
 use bishop::prelude::*;
 use engine_core::constants::lighting;
-use engine_core::ecs::*;
 use engine_core::game::{Game, GameCtxMut};
 use engine_core::tiles::TileMap;
 use engine_core::worlds::*;
-use std::collections::HashSet;
+
+pub(super) fn snap_room_move_delta(delta: Vec2, grid_size: f32) -> Vec2 {
+    Vec2::new(
+        round_to_grid(delta.x, grid_size),
+        round_to_grid(delta.y, grid_size),
+    )
+}
 
 impl WorldEditor {
-    /// Delete a room by its RoomId.
-    pub fn delete_room(&mut self, ctx: &mut GameCtxMut, room_id: RoomId) {
-        let Some(world) = ctx.world.as_deref_mut() else {
+    /// Deletes the selected rooms as one undoable action.
+    pub fn delete_rooms(&mut self, ctx: &mut GameCtxMut, room_ids: Vec<RoomId>) {
+        if room_ids.is_empty() {
+            return;
+        }
+        let Some(world_id) = ctx.world.as_deref().map(|world| world.id) else {
             return;
         };
-
-        let Some(removed) = world.remove_room(room_id) else {
-            return;
-        };
-
-        // Re‑compute adjacency for the remaining rooms
-        let len = world.rooms().len();
-        let rooms = world.rooms_mut();
-        for i in 0..len {
-            let (before, rest) = rooms.split_at_mut(i);
-            let (room_i, after) = rest.split_first_mut().unwrap();
-            room_i.adjacent_rooms.clear();
-
-            for other in before.iter() {
-                if Self::are_rooms_adjacent(room_i, other) {
-                    room_i.adjacent_rooms.push(other.id);
-                }
-            }
-            for other in after.iter() {
-                if Self::are_rooms_adjacent(room_i, other) {
-                    room_i.adjacent_rooms.push(other.id);
-                }
-            }
-        }
-
-        world.rebuild_room_grid();
-
-        let mut entities_to_remove: HashSet<Entity> =
-            ctx.ecs.entities_in_room(room_id).iter().copied().collect();
-        entities_to_remove.insert(removed.singleton);
-
-        for entity in entities_to_remove {
-            Ecs::remove_entity(ctx, entity);
-        }
+        push_command(Box::new(DeleteRoomsCmd::new(world_id, room_ids)));
     }
 
-    /// Helper used by the UI when the user finishes a drag‑to‑place.
+    /// Moves selected rooms by a grid-snapped world-space delta.
+    pub fn move_rooms(&mut self, game: &mut Game, room_ids: Vec<RoomId>, delta: Vec2) {
+        let Some(world_id) = game.current_world_id else {
+            return;
+        };
+        let Some(world) = game.get_world(world_id) else {
+            return;
+        };
+        let grid_size = world.grid_size;
+        if grid_size <= 0.0 {
+            return;
+        }
+        let delta = snap_room_move_delta(delta, grid_size);
+        if !MoveRoomsCmd::can_move(world, &room_ids, delta) {
+            return;
+        }
+        push_command(Box::new(MoveRoomsCmd::new(world_id, room_ids, delta)));
+    }
+
+    /// Helper used by the UI when the user finishes a drag-to-place.
     /// Places a room in the current world.
     pub fn place_room_from_drag(
         &mut self,
@@ -58,13 +54,21 @@ impl WorldEditor {
         top_left: Vec2,
         size: Vec2,
         grid_size: f32,
-    ) -> RoomId {
+    ) {
+        let Some(world_id) = game.current_world_id else {
+            return;
+        };
         let origin_in_pixels = top_left * grid_size;
-        self.create_new_room(game, "untitled", origin_in_pixels, size)
+        push_command(Box::new(CreateRoomCmd::new(
+            world_id,
+            "untitled".to_owned(),
+            origin_in_pixels,
+            size,
+        )));
     }
 
     /// Create a new room in the current world and return its id.
-    pub fn create_new_room(
+    pub(crate) fn create_new_room(
         &mut self,
         game: &mut Game,
         name: &str,
@@ -106,20 +110,7 @@ impl WorldEditor {
 
         cur_world.add_room(room);
 
-        let len = cur_world.rooms().len();
-
-        // Split the vector into "old rooms" and "the new room"
-        let rooms = cur_world.rooms_mut();
-        let (old_slice, new_slice) = rooms.split_at_mut(len - 1);
-        let new_room = &mut new_slice[0];
-
-        for old_room in old_slice.iter_mut() {
-            if Self::are_rooms_adjacent(old_room, new_room) {
-                old_room.adjacent_rooms.push(id);
-                new_room.adjacent_rooms.push(old_room.id);
-            }
-        }
-
+        rebuild_room_adjacency(cur_world);
         cur_world.rebuild_room_grid();
 
         id
@@ -141,6 +132,25 @@ impl WorldEditor {
     }
 }
 
+/// Rebuilds adjacency links between rooms in a world.
+pub(crate) fn rebuild_room_adjacency(world: &mut World) {
+    let room_adjacencies: Vec<Vec<RoomId>> = (0..world.rooms().len())
+        .map(|room_index| {
+            let room = &world.rooms()[room_index];
+            world
+                .rooms()
+                .iter()
+                .filter(|other| other.id != room.id && WorldEditor::are_rooms_adjacent(room, other))
+                .map(|other| other.id)
+                .collect()
+        })
+        .collect();
+
+    for (room, adjacent_rooms) in world.rooms_mut().iter_mut().zip(room_adjacencies) {
+        room.adjacent_rooms = adjacent_rooms;
+    }
+}
+
 /// Returns a unique world name and reports when it was adjusted.
 pub(crate) fn resolve_world_name(game: &Game, world_id: WorldId, desired: &str) -> String {
     let unique = game.unique_world_name(desired, Some(world_id));
@@ -156,7 +166,20 @@ pub(crate) fn resolve_world_name(game: &Game, world_id: WorldId, desired: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::EditorMode;
+    use crate::editor_global::{
+        apply_pending_commands, request_redo, request_undo, with_editor,
+    };
+    use crate::test_utils::setup_editor;
     use engine_core::ecs::{CurrentRoom, Singleton};
+
+    #[test]
+    fn room_move_delta_when_snapped_rounds_each_axis_to_active_grid() {
+        assert_eq!(
+            snap_room_move_delta(Vec2::new(25.0, -9.0), 16.0),
+            Vec2::new(32.0, -16.0)
+        );
+    }
 
     #[test]
     fn create_new_room_when_called_assigns_room_singleton() {
@@ -171,7 +194,9 @@ mod tests {
             Vec2::new(4.0, 3.0),
         );
 
-        let room = game.current_world().get_room(room_id).unwrap();
+        let Some(room) = game.current_world().get_room(room_id) else {
+            panic!("created room should exist");
+        };
         let singleton = room.singleton;
 
         assert!(game.ecs.has::<Singleton>(singleton));
@@ -182,24 +207,116 @@ mod tests {
     }
 
     #[test]
-    fn delete_room_when_called_removes_room_singleton() {
-        let mut game = Game::default();
-        game.add_world(World::new(WorldId(1), "test".to_string(), 16.0));
-        let mut editor = WorldEditor::new();
-        let room_id = editor.create_new_room(
-            &mut game,
-            "Room",
-            Vec2::new(32.0, 48.0),
-            Vec2::new(4.0, 3.0),
+    fn place_room_from_drag_when_called_queues_undoable_command() {
+        let _context = setup_editor("world-editor-create-room-action");
+        let (world_id, grid_size) = with_editor(|editor| {
+            let Some(world_id) = editor.game.current_world_id else {
+                panic!("test editor should have a current world");
+            };
+            editor.mode = EditorMode::World(world_id);
+            editor.cur_world_id = Some(world_id);
+            (world_id, editor.game.current_world().grid_size)
+        });
+        let top_left = Vec2::new(512.0, 512.0);
+        let size = Vec2::new(4.0, 3.0);
+        let position = top_left * grid_size;
+
+        with_editor(|editor| {
+            WorldEditor::new().place_room_from_drag(
+                &mut editor.game,
+                top_left,
+                size,
+                grid_size,
+            );
+        });
+        apply_pending_commands();
+
+        let room_id = with_editor(|editor| {
+            editor
+                .game
+                .get_world(world_id)
+                .and_then(|world| world.room_at(position + Vec2::ONE))
+        });
+        assert!(room_id.is_some());
+
+        request_undo();
+        apply_pending_commands();
+        assert_eq!(
+            with_editor(|editor| editor
+                .game
+                .get_world(world_id)
+                .and_then(|world| world.room_at(position + Vec2::ONE))),
+            None
         );
-        let singleton = game.current_world().get_room(room_id).unwrap().singleton;
 
-        {
-            let mut ctx = game.ctx_mut();
-            editor.delete_room(&mut ctx, room_id);
-        }
+        request_redo();
+        apply_pending_commands();
+        assert_eq!(
+            with_editor(|editor| editor
+                .game
+                .get_world(world_id)
+                .and_then(|world| world.room_at(position + Vec2::ONE))),
+            room_id
+        );
+    }
 
-        assert!(game.current_world().get_room(room_id).is_none());
-        assert!(!game.ecs.has::<Singleton>(singleton));
+    #[test]
+    fn delete_rooms_when_called_queues_one_undoable_command_for_selection() {
+        let _context = setup_editor("world-editor-delete-selected-rooms-action");
+        let room_ids = with_editor(|editor| {
+            let first = WorldEditor::new().create_new_room(
+                &mut editor.game,
+                "First",
+                Vec2::new(32.0, 48.0),
+                Vec2::new(4.0, 3.0),
+            );
+            let second = WorldEditor::new().create_new_room(
+                &mut editor.game,
+                "Second",
+                Vec2::new(160.0, 48.0),
+                Vec2::new(4.0, 3.0),
+            );
+            (first, second)
+        });
+
+        with_editor(|editor| {
+            let mut ctx = editor.game.ctx_mut();
+            WorldEditor::new().delete_rooms(&mut ctx, vec![room_ids.0, room_ids.1]);
+        });
+        apply_pending_commands();
+
+        with_editor(|editor| {
+            let world = editor.game.current_world();
+            assert!(world.get_room(room_ids.0).is_none());
+            assert!(world.get_room(room_ids.1).is_none());
+        });
+    }
+
+    #[test]
+    fn delete_rooms_when_called_queues_undoable_command_for_one_room() {
+        let _context = setup_editor("world-editor-delete-room-action");
+        let (room_id, singleton) = with_editor(|editor| {
+            let room_id = WorldEditor::new().create_new_room(
+                &mut editor.game,
+                "Room",
+                Vec2::new(32.0, 48.0),
+                Vec2::new(4.0, 3.0),
+            );
+            let Some(room) = editor.game.current_world().get_room(room_id) else {
+                panic!("created room should exist");
+            };
+            (room_id, room.singleton)
+        });
+
+        with_editor(|editor| {
+            let mut ctx = editor.game.ctx_mut();
+            WorldEditor::new().delete_rooms(&mut ctx, vec![room_id]);
+        });
+        apply_pending_commands();
+
+        with_editor(|editor| {
+            assert!(editor.game.current_world().get_room(room_id).is_none());
+            assert!(!editor.game.ecs.has::<Singleton>(singleton));
+        });
     }
 }

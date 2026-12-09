@@ -54,6 +54,7 @@ impl ElementKind for LayoutGroupElement {
             rect: self.default_rect(),
             enabled: true,
             enabled_when: MenuEnabledWhen::Always,
+            setting_binding: None,
             visible: true,
             z_order: 0,
             class: None,
@@ -114,6 +115,9 @@ impl LayoutGroupElement {
                 MenuElementKind::Slider(s) => {
                     s.render(ctx, &child.element, child_screen, is_focused, env)
                 }
+                MenuElementKind::Dropdown(dropdown) => {
+                    dropdown.render(ctx, &child.element, child_screen, is_focused, env)
+                }
                 _ => None,
             };
 
@@ -123,7 +127,9 @@ impl LayoutGroupElement {
 
             if matches!(
                 child.element.kind,
-                MenuElementKind::Button(_) | MenuElementKind::Slider(_)
+                MenuElementKind::Button(_)
+                    | MenuElementKind::Slider(_)
+                    | MenuElementKind::Dropdown(_)
             ) && child.element.enabled
             {
                 focusable_idx += 1;

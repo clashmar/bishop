@@ -15,6 +15,13 @@ fn entity_inspector_with_modules(modules: Vec<Box<dyn InspectorModule>>) -> Enti
 }
 
 #[test]
+fn entity_copy_shortcut_defers_to_host_for_group_selections() {
+    assert!(!should_copy_entity_from_inspector(true, true));
+    assert!(should_copy_entity_from_inspector(true, false));
+    assert!(!should_copy_entity_from_inspector(false, false));
+}
+
+#[test]
 fn collapse_all_collapses_each_expandable_entity_module() {
     let mut inspector = entity_inspector_with_modules(vec![
         Box::new(FakeInspectorModule::new(Some(true))),

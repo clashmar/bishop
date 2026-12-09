@@ -63,6 +63,46 @@ fn add_second_room() -> RoomId {
 }
 
 #[test]
+fn paste_entity_cmd_pastes_all_copied_selection_roots() {
+    let _ctx = setup_editor("paste_cmd_selection_group");
+    let room_id = with_editor(|editor| {
+        editor
+            .game
+            .current_world()
+            .rooms()
+            .first()
+            .map(|room| room.id)
+            .expect("test editor should have a room")
+    });
+    enter_room_mode(room_id);
+    let first = spawn_room_entity(room_id, RoomLayer::Front, "First", Vec2::new(32.0, 48.0));
+    let second = spawn_room_entity(room_id, RoomLayer::Front, "Second", Vec2::new(64.0, 48.0));
+
+    with_editor(|editor| {
+        assert_eq!(copy_entities(&mut editor.game.ecs, &[first, second]), 2);
+    });
+    push_command(Box::new(PasteEntityCmd::new(
+        EditorMode::Room(room_id),
+        room_id,
+        RoomLayer::Front,
+    )));
+    apply_pending_commands();
+
+    with_editor(|editor| {
+        let pasted = &editor.room_editor.selected_entities;
+        assert_eq!(pasted.len(), 2);
+        assert!(pasted.iter().all(|entity| {
+            matches!(
+                editor.game.ecs.get::<Name>(*entity).map(|name| name.0.as_str()),
+                Some("First" | "Second")
+            )
+        }));
+        assert!(!pasted.contains(&first));
+        assert!(!pasted.contains(&second));
+    });
+}
+
+#[test]
 fn paste_entity_cmd_when_pasted_into_active_layer_then_destination_layer_wins() {
     let _ctx = setup_editor("paste_cmd_active_layer");
     let room_id = with_editor(|editor| {

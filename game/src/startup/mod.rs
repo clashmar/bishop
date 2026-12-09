@@ -4,6 +4,9 @@ mod browser;
 mod playtest_args;
 mod rebootstrap;
 mod runtime_icon;
+mod runtime_settings;
+#[cfg(test)]
+mod runtime_settings_tests;
 mod save_restore;
 #[cfg(test)]
 mod tests;
@@ -23,3 +26,9 @@ pub use runtime_icon::{
     playtest_game_name_from_payload, runtime_icon_for_current_exe,
     runtime_icon_for_playtest_payload,
 };
+pub use runtime_settings::{
+    load_runtime_settings, load_runtime_settings_for_executable, save_runtime_settings,
+    AudioSettings, RuntimeDisplayModesHandle, RuntimeSettings, RuntimeSettingsHandle,
+    WindowSettings,
+};
+pub(crate) use runtime_settings::clamp_runtime_volume;

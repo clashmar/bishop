@@ -1,8 +1,11 @@
 use crate::room::room_editor::RoomEditor;
-use crate::room::selection::{entity_world_rect, selected_tree_roots};
+use crate::room::selection::{entity_selection_rect, entity_world_rect, selected_tree_roots};
 use crate::shared::selection::{box_selection_drag_started, rect_from_two_points, rects_intersect};
 use crate::world::coord;
-use bishop::prelude::{Camera2D, MouseButton, Rect, Vec2, WgpuContext};
+use bishop::prelude::{Camera2D, Draw, MouseButton, Rect, Vec2, WgpuContext};
+use engine_core::ecs::Global;
+use engine_core::rendering::{outline_thickness, ENTITY_OUTLINE_SCALE};
+use engine_core::theme::with_theme;
 use bishop::Input;
 use engine_core::assets::SpriteManager;
 use engine_core::ecs::{Ecs, Entity, Transform};
@@ -83,4 +86,76 @@ pub(crate) fn collect_box_selected_entities(
         }
     }
     selected
+}
+
+/// Draws new top-level entity candidates intersecting a live box selection.
+pub(crate) fn draw_box_selection_preview(
+    ctx: &mut WgpuContext,
+    camera: &Camera2D,
+    start: Vec2,
+    current_selection: &HashSet<Entity>,
+    ecs: &Ecs,
+    room_id: RoomId,
+    layer: RoomLayer,
+    sprite_manager: &mut SpriteManager,
+    grid_size: f32,
+) {
+    let start_screen = coord::world_to_screen(ctx, camera, start);
+    let mouse_screen: Vec2 = ctx.mouse_position().into();
+    if !box_selection_drag_started(start_screen, mouse_screen) {
+        return;
+    }
+
+    let box_rect = rect_from_two_points(start, coord::mouse_world_pos(ctx, camera));
+    let candidates = collect_box_selection_preview_entities(
+        ecs,
+        room_id,
+        layer,
+        box_rect,
+        current_selection,
+        sprite_manager,
+        grid_size,
+    );
+    for entity in candidates {
+        if ecs.has::<Global>(entity) {
+            continue;
+        }
+        let Some(transform) = ecs.get::<Transform>(entity) else {
+            continue;
+        };
+        let (draw_pos, size) =
+            entity_selection_rect(entity, transform.position, ecs, sprite_manager, grid_size);
+        ctx.draw_rectangle_lines(
+            draw_pos.x,
+            draw_pos.y,
+            size.x,
+            size.y,
+            outline_thickness(grid_size) * ENTITY_OUTLINE_SCALE,
+            with_theme(|theme| theme.primary),
+        );
+    }
+}
+
+/// Collects new top-level entity candidates intersecting a live box selection.
+pub(crate) fn collect_box_selection_preview_entities(
+    ecs: &Ecs,
+    room_id: RoomId,
+    layer: RoomLayer,
+    box_rect: Rect,
+    current_selection: &HashSet<Entity>,
+    sprite_manager: &mut SpriteManager,
+    grid_size: f32,
+) -> HashSet<Entity> {
+    let intersecting = collect_box_selected_entities(
+        ecs,
+        room_id,
+        layer,
+        box_rect,
+        sprite_manager,
+        grid_size,
+    );
+    selected_tree_roots(ecs, &intersecting)
+        .difference(current_selection)
+        .copied()
+        .collect()
 }

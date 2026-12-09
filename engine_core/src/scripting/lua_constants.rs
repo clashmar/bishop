@@ -19,6 +19,7 @@ pub mod lua_files {
     pub const PREFABS: &str = "prefabs.lua";
     pub const TEXT: &str = "text.lua";
     pub const MENU: &str = "menu.lua";
+    pub const SETTINGS: &str = "settings.lua";
     pub const MENUS: &str = "menus.lua";
     pub const WORLDS: &str = "worlds.lua";
     pub const ENTRIES: &str = "entries.lua";
@@ -374,7 +375,39 @@ pub mod lua_menu {
     pub const IS_OPEN: &str = "is_open";
     pub const SET_ENABLED: &str = "set_enabled";
     pub const SET_VISIBLE: &str = "set_visible";
+    pub const SET_SLIDER_VALUE: &str = "set_slider_value";
+    pub const SET_DROPDOWN_OPTIONS: &str = "set_dropdown_options";
+    pub const SET_DROPDOWN_VALUE: &str = "set_dropdown_value";
+    pub const DROPDOWN_OPTION_CLASS: &str = "MenuDropdownOption";
+    pub const DROPDOWN_OPTION_VALUE: &str = "value";
+    pub const DROPDOWN_OPTION_LABEL: &str = "label";
+    pub const DROPDOWN_EVENT_PREFIX: &str = "dropdown:";
+    pub const SLIDER_EVENT_PREFIX: &str = "slider:";
     pub const MENUS_CLASS: &str = "Menus";
+}
+
+/// Runtime settings Lua names and events.
+pub mod lua_settings {
+    pub const SETTINGS: &str = "settings";
+    pub const GET_MASTER_VOLUME: &str = "get_master_volume";
+    pub const SET_MASTER_VOLUME: &str = "set_master_volume";
+    pub const GET_MUSIC_VOLUME: &str = "get_music_volume";
+    pub const SET_MUSIC_VOLUME: &str = "set_music_volume";
+    pub const GET_SFX_VOLUME: &str = "get_sfx_volume";
+    pub const SET_SFX_VOLUME: &str = "set_sfx_volume";
+    pub const GET_WINDOW_MODE: &str = "get_window_mode";
+    pub const SET_WINDOW_MODE: &str = "set_window_mode";
+    pub const GET_RESOLUTION: &str = "get_resolution";
+    pub const SET_RESOLUTION: &str = "set_resolution";
+    pub const GET_AVAILABLE_RESOLUTIONS: &str = "get_available_resolutions";
+    pub const GET_AVAILABLE_WINDOW_MODES: &str = "get_available_window_modes";
+    pub const WINDOW_MODE_OPTION_VALUE: &str = "value";
+    pub const WINDOW_MODE_OPTION_LABEL: &str = "label";
+    pub const RESOLUTION_WIDTH: &str = "width";
+    pub const RESOLUTION_HEIGHT: &str = "height";
+    pub const WINDOW_MODE_WINDOWED: &str = "windowed";
+    pub const WINDOW_MODE_BORDERLESS: &str = "borderless_fullscreen";
+    pub const WINDOW_MODE_EXCLUSIVE: &str = "exclusive_fullscreen";
 }
 
 /// Audio Lua names.

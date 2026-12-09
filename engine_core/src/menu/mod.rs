@@ -20,3 +20,6 @@ pub use menu_manager::*;
 pub use menu_navigation::*;
 pub use menu_template::*;
 pub use runtime::render_menu_elements;
+
+#[cfg(test)]
+mod runtime_setting_binding_tests;
