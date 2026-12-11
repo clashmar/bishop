@@ -68,13 +68,22 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let grid_coord = world_pos / params.grid_size;
     let frac_coord = fract(grid_coord + 0.5) - 0.5;
     let dist_to_line = abs(frac_coord) * params.grid_size;
-
-    let min_dist = min(dist_to_line.x, dist_to_line.y);
-
-    let world_thickness = params.line_thickness / params.camera_zoom;
-
-    let half_thickness = world_thickness * 0.5;
-    let alpha = 1.0 - smoothstep(0.0, half_thickness, min_dist);
+    let pixels_per_world_unit = params.camera_zoom * params.viewport_size.y * 0.5;
+    let dist_to_line_pixels = dist_to_line * pixels_per_world_unit;
+    let derivative_pixels = max(
+        fwidth(grid_coord) * params.grid_size * pixels_per_world_unit,
+        vec2<f32>(0.0001, 0.0001),
+    );
+    let half_thickness_pixels = params.line_thickness * params.viewport_size.y * 0.25;
+    let smooth_start = max(
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(half_thickness_pixels, half_thickness_pixels) - derivative_pixels * 0.5,
+    );
+    let smooth_end = vec2<f32>(half_thickness_pixels, half_thickness_pixels)
+        + derivative_pixels * 0.5;
+    let axis_alpha = vec2<f32>(1.0, 1.0)
+        - smoothstep(smooth_start, smooth_end, dist_to_line_pixels);
+    let alpha = max(axis_alpha.x, axis_alpha.y);
 
     return vec4<f32>(
         srgb_to_linear(params.line_color.r),
