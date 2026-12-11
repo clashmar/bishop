@@ -1,30 +1,28 @@
+use super::palette_grid::draw_palette_grid;
 use super::{TilemapPaneState, sorted_tile_set_ids};
-use crate::commands::tilemap::{CreateTileSetCmd, DeleteTileSetCmd};
-use crate::editor_global::push_command;
+use crate::commands::tilemap::CreateTileSetCmd;
+use crate::editor_global::{push_command, push_editor_action};
+use crate::gui::modals::delete_tile_set::DeleteTileSetModal;
 use crate::shared::scene_ui::inspector::InspectorContext;
 use bishop::prelude::*;
 use engine_core::ecs::{CurrentRoom, SpriteId};
 use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::game::GameCtxMut;
 use engine_core::storage::assets_folder;
-use engine_core::theme::with_theme;
 use engine_core::tiles::{TileGrid, TileSetId};
 use engine_core::worlds::RoomId;
 use std::collections::{BTreeSet, HashSet};
+use std::fmt::{Display, Formatter, Result as FmtResult};
 use widgets::constants::{colors, layout};
 use widgets::*;
 
 const ACTIONS_HEIGHT: f32 = layout::DEFAULT_FIELD_HEIGHT;
-const ACTIONS_GAP: f32 = layout::WIDGET_SPACING;
-const SEARCH_HEIGHT: f32 = 26.0;
-const SEARCH_GAP: f32 = 6.0;
-const SET_HEADER_HEIGHT: f32 = 30.0;
-const ENTRY_HEIGHT: f32 = 40.0;
-const ROW_GAP: f32 = 6.0;
-const PREVIEW_SIZE: f32 = 28.0;
-const BRUSH_BUTTON_WIDTH: f32 = 72.0;
-const CONFIRM_HEIGHT: f32 = layout::DEFAULT_FIELD_HEIGHT * 2.0 + layout::WIDGET_SPACING;
+const ACTIONS_TOP_PADDING: f32 = 6.0;
+const FORM_GAP: f32 = layout::WIDGET_SPACING;
+const SET_SELECTOR_HEIGHT: f32 = 30.0;
+const SET_SELECTOR_GAP: f32 = 12.0;
 const SET_NAME_ID: WidgetId = WidgetId(0x5449_4c45);
+const SET_SELECTOR_ID: WidgetId = WidgetId(0x5449_4c50);
 const GRID_INPUT_IDS: [WidgetId; 6] = [
     WidgetId(0x5449_4c01),
     WidgetId(0x5449_4c02),
@@ -35,27 +33,32 @@ const GRID_INPUT_IDS: [WidgetId; 6] = [
 ];
 const SET_FORM_HEIGHT: f32 = 210.0;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TileSetChoice {
+    id: TileSetId,
+    name: String,
+}
+
+impl Display for TileSetChoice {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+        formatter.write_str(&self.name)
+    }
+}
+
 /// Tile-set library for browsing sets and choosing a brush entry.
 pub struct TilemapLibraryModule {
-    search_id: WidgetId,
-    search_query: String,
-    expanded_sets: HashSet<TileSetId>,
-    last_selected_set_id: Option<TileSetId>,
+    set_selector_id: WidgetId,
     source_sprite: Option<(SpriteId, u32, u32)>,
     set_name: String,
     grid: TileGrid,
     creation_form_height: f32,
     visible_content_height: f32,
-    confirmation_height: f32,
 }
 
 impl TilemapLibraryModule {
     pub fn new() -> Self {
         Self {
-            search_id: WidgetId::default(),
-            search_query: String::new(),
-            expanded_sets: HashSet::new(),
-            last_selected_set_id: None,
+            set_selector_id: SET_SELECTOR_ID,
             source_sprite: None,
             set_name: String::new(),
             grid: TileGrid {
@@ -67,8 +70,7 @@ impl TilemapLibraryModule {
                 spacing_y: 0,
             },
             creation_form_height: 0.0,
-            visible_content_height: SET_HEADER_HEIGHT,
-            confirmation_height: 0.0,
+            visible_content_height: 0.0,
         }
     }
 }
@@ -83,16 +85,7 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapLibraryModule {
         _insp_ctx: &InspectorContext,
     ) {
         let registry = &*game_ctx.tile_registry;
-        let set_ids = sorted_tile_set_ids(registry);
-        self.expanded_sets.retain(|set_id| registry.get_set(*set_id).is_some());
-        if self.last_selected_set_id != state.selected_set_id {
-            if let Some(set_id) = state.selected_set_id {
-                self.expanded_sets.insert(set_id);
-            }
-            self.last_selected_set_id = state.selected_set_id;
-        }
-
-        let create_rect = Rect::new(rect.x, rect.y, 110.0, ACTIONS_HEIGHT);
+        let (create_rect, delete_rect) = action_button_rects(rect);
         if Button::new(create_rect, "Choose PNG").show(ctx) {
             if let Some(path) = rfd::FileDialog::new()
                 .add_filter("PNG images", &["png"])
@@ -125,32 +118,71 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapLibraryModule {
             }
         }
 
-        let delete_rect = Rect::new(
-            create_rect.x + create_rect.w + layout::WIDGET_SPACING,
-            create_rect.y,
-            110.0,
-            ACTIONS_HEIGHT,
-        );
         if Button::new(delete_rect, "Delete Set")
             .blocked(state.selected_set_id.is_none())
             .show(ctx)
         {
-            state.pending_delete_set = state.selected_set_id;
+            if let Some(set_id) = state.selected_set_id {
+                if let Some(set) = registry.get_set(set_id) {
+                    let mut placements = HashSet::new();
+                    let mut rooms = BTreeSet::<RoomId>::new();
+                    for tile_id in &set.tile_ids {
+                        for &entity in game_ctx.ecs.tile_entities_for_definition(*tile_id) {
+                            if placements.insert(entity) {
+                                if let Some(current_room) = game_ctx.ecs.get::<CurrentRoom>(entity) {
+                                    rooms.insert(current_room.room_id);
+                                }
+                            }
+                        }
+                    }
+                    let message = delete_confirmation_message(&set.name, placements.len(), rooms.len());
+                    let modal = DeleteTileSetModal::create(ctx, set_id, message);
+                    push_editor_action(move |editor| editor.modal = modal);
+                }
+            }
         }
 
-        let search_rect = Rect::new(
+        let selector_rect = Rect::new(
             rect.x,
-            rect.y + ACTIONS_HEIGHT + ACTIONS_GAP,
+            rect.y + ACTIONS_TOP_PADDING + ACTIONS_HEIGHT + SET_SELECTOR_GAP,
             rect.w,
-            SEARCH_HEIGHT,
+            SET_SELECTOR_HEIGHT,
         );
-        let (search_query, _) = TextInput::new(self.search_id, search_rect, &self.search_query)
-            .clear_button()
-            .show(ctx);
-        self.search_query = search_query;
-        let query = self.search_query.trim().to_lowercase();
+        let choices = sorted_tile_set_ids(registry)
+            .into_iter()
+            .filter_map(|set_id| {
+                registry.get_set(set_id).map(|set| TileSetChoice {
+                    id: set_id,
+                    name: set.name.clone(),
+                })
+            })
+            .collect::<Vec<_>>();
+        let selected_label = state
+            .selected_set_id
+            .and_then(|set_id| registry.get_set(set_id))
+            .map(|set| set.name.clone())
+            .unwrap_or_else(|| "Select tile set".to_string());
+        let selected_choice = if choices.is_empty() {
+            Button::new(selector_rect, &selected_label).blocked(true).show(ctx);
+            None
+        } else {
+            Dropdown::new(
+                self.set_selector_id,
+                selector_rect,
+                &selected_label,
+                &choices,
+                |choice| choice.to_string(),
+            )
+            .filterable()
+            .show(ctx)
+        };
+        if let Some(choice) = selected_choice {
+            if state.selected_set_id != Some(choice.id) {
+                state.select_set(registry, choice.id);
+            }
+        }
 
-        let mut y = search_rect.bottom() + SEARCH_GAP;
+        let mut y = selector_rect.bottom() + SET_SELECTOR_GAP;
         self.creation_form_height = 0.0;
         if let Some((sprite_id, source_width, source_height)) = self.source_sprite {
             ctx.draw_text(
@@ -273,202 +305,66 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapLibraryModule {
                 self.source_sprite = None;
             }
             self.creation_form_height = SET_FORM_HEIGHT;
-            y += SET_FORM_HEIGHT + ACTIONS_GAP;
-        }
-
-        self.confirmation_height = 0.0;
-        if let Some(set_id) = state.pending_delete_set {
-            if let Some(set) = registry.get_set(set_id) {
-                let mut placements = HashSet::new();
-                let mut rooms = BTreeSet::<RoomId>::new();
-                for tile_id in &set.tile_ids {
-                    for &entity in game_ctx.ecs.tile_entities_for_definition(*tile_id) {
-                        if placements.insert(entity) {
-                            if let Some(current_room) = game_ctx.ecs.get::<CurrentRoom>(entity) {
-                                rooms.insert(current_room.room_id);
-                            }
-                        }
-                    }
-                }
-                let room_summary = if rooms.is_empty() {
-                    "none".to_string()
-                } else {
-                    rooms.iter().map(|room_id| room_id.0.to_string()).collect::<Vec<_>>().join(", ")
-                };
-                ctx.draw_text(
-                    &format!("Delete '{}' and {} placements?", set.name, placements.len()),
-                    rect.x,
-                    y + 16.0,
-                    layout::DEFAULT_FONT_SIZE_16,
-                    colors::DEFAULT_TEXT_COLOR,
-                );
-                ctx.draw_text(
-                    &format!("Affected rooms: {room_summary}"),
-                    rect.x,
-                    y + 34.0,
-                    layout::FIELD_TEXT_SIZE_16,
-                    colors::DEFAULT_TEXT_COLOR,
-                );
-                let confirm_rect = Rect::new(rect.x, y + 42.0, 180.0, layout::DEFAULT_FIELD_HEIGHT);
-                if Button::new(confirm_rect, "Delete Set + Placements").show(ctx) {
-                    let tile_ids = set.tile_ids.clone();
-                    push_command(Box::new(DeleteTileSetCmd::new(set_id)));
-                    if state.selected_tile_id.is_some_and(|tile_id| tile_ids.contains(&tile_id)) {
-                        state.selected_tile_id = None;
-                    }
-                    if state.brush_tile_id.is_some_and(|tile_id| tile_ids.contains(&tile_id)) {
-                        state.brush_tile_id = None;
-                    }
-                    state.pending_delete_set = None;
-                }
-                let cancel_rect = Rect::new(
-                    confirm_rect.x + confirm_rect.w + layout::WIDGET_SPACING,
-                    confirm_rect.y,
-                    75.0,
-                    layout::DEFAULT_FIELD_HEIGHT,
-                );
-                if Button::new(cancel_rect, "Cancel").show(ctx) {
-                    state.pending_delete_set = None;
-                }
-                self.confirmation_height = CONFIRM_HEIGHT;
-                y += CONFIRM_HEIGHT + ACTIONS_GAP;
-            } else {
-                state.pending_delete_set = None;
-            }
+            y += SET_FORM_HEIGHT + FORM_GAP;
         }
 
         self.visible_content_height = 0.0;
-        let mut any_entries = false;
-        for set_id in set_ids {
-            let Some(set) = registry.get_set(set_id) else {
-                continue;
-            };
-            let set_matches = matches_query(&set.name, &query);
-            let visible_entries: Vec<_> = set
-                .tile_ids
-                .iter()
-                .copied()
-                .filter(|tile_id| {
-                    set_matches || matches_query(&format!("Tile {}", tile_id.0), &query)
-                })
-                .collect();
-            if !set_matches && visible_entries.is_empty() {
-                continue;
-            }
-            any_entries = true;
-            self.visible_content_height += SET_HEADER_HEIGHT + ROW_GAP;
-
-            let header_rect = Rect::new(rect.x, y, rect.w, SET_HEADER_HEIGHT);
-            let expanded = self.expanded_sets.contains(&set_id);
-            let header_label = format!(
-                "{} {} ({})",
-                if expanded { "▾" } else { "▸" },
-                set.name,
-                set.tile_ids.len()
-            );
-            if Button::new(header_rect, &header_label)
-                .active(state.selected_set_id == Some(set_id))
-                .show(ctx)
-            {
-                state.select_set(registry, set_id);
-                if !self.expanded_sets.remove(&set_id) {
-                    self.expanded_sets.insert(set_id);
-                }
-            }
-            y += SET_HEADER_HEIGHT + ROW_GAP;
-
-            if !expanded {
-                continue;
-            }
-            for tile_id in visible_entries {
-                let Some(source) = set.region_for(tile_id).map(|region| region.to_source_rect()) else {
-                    continue;
-                };
-                self.visible_content_height += ENTRY_HEIGHT + ROW_GAP;
-                let row_rect = Rect::new(rect.x + 12.0, y, rect.w - 12.0, ENTRY_HEIGHT);
-                let brush_rect = Rect::new(
-                    row_rect.x + row_rect.w - BRUSH_BUTTON_WIDTH,
-                    row_rect.y + 5.0,
-                    BRUSH_BUTTON_WIDTH,
-                    layout::DEFAULT_FIELD_HEIGHT,
+        if let Some(set_id) = state.selected_set_id {
+            if let Some(set) = registry.get_set(set_id) {
+                self.visible_content_height = draw_palette_grid(
+                    ctx,
+                    Rect::new(rect.x, y, rect.w, 0.0),
+                    set,
+                    state,
+                    registry,
+                    &mut *game_ctx.sprite_manager,
                 );
-                let select_rect = Rect::new(
-                    row_rect.x,
-                    row_rect.y,
-                    row_rect.w - BRUSH_BUTTON_WIDTH - layout::WIDGET_SPACING,
-                    row_rect.h,
-                );
-                let selected = state.selected_tile_id == Some(tile_id);
-                let brush_selected = state.brush_tile_id == Some(tile_id);
-                let row_bg = if selected {
-                    with_theme(|theme| theme.panel)
-                } else {
-                    Color::new(0.0, 0.0, 0.0, 0.25)
-                };
-                let row_border = if brush_selected { Color::RED } else { Color::WHITE };
-                ctx.draw_rectangle(row_rect.x, row_rect.y, row_rect.w, row_rect.h, row_bg);
-                ctx.draw_rectangle_lines(row_rect.x, row_rect.y, row_rect.w, row_rect.h, 2.0, row_border);
-
-                if Button::new(select_rect, "").plain().show(ctx) {
-                    state.select_entry(registry, tile_id);
-                }
-                if Button::new(brush_rect, if brush_selected { "Using" } else { "Brush" }).show(ctx) {
-                    state.set_brush_entry(registry, tile_id);
-                }
-
-                let preview_rect = Rect::new(row_rect.x + 6.0, row_rect.y + 6.0, PREVIEW_SIZE, PREVIEW_SIZE);
-                let texture = game_ctx.sprite_manager.get_texture_from_id(ctx, set.sprite_id);
-                ctx.draw_texture_ex(
-                    texture,
-                    preview_rect.x,
-                    preview_rect.y,
-                    Color::WHITE,
-                    DrawTextureParams {
-                        source: Some(source),
-                        dest_size: Some(vec2(preview_rect.w, preview_rect.h)),
-                        ..Default::default()
-                    },
-                );
-                ctx.draw_text(
-                    &format!("Tile {}", tile_id.0),
-                    preview_rect.x + PREVIEW_SIZE + 8.0,
-                    row_rect.y + 17.0,
-                    layout::DEFAULT_FONT_SIZE_16,
-                    colors::DEFAULT_TEXT_COLOR,
-                );
-                y += ENTRY_HEIGHT + ROW_GAP;
             }
-        }
-
-        if !any_entries {
-            let empty_message = if query.is_empty() { "No tile sets yet" } else { "No matching tile sets" };
+        } else {
             ctx.draw_text(
-                empty_message,
+                "No tile sets yet",
                 rect.x,
-                y + 20.0,
+                y + layout::DEFAULT_FONT_SIZE_16,
                 layout::DEFAULT_FONT_SIZE_16,
                 colors::DEFAULT_TEXT_COLOR,
             );
-            self.visible_content_height = SET_HEADER_HEIGHT;
+            self.visible_content_height = layout::DEFAULT_FONT_SIZE_16 + 4.0;
         }
     }
 
     fn body_layout(&self) -> InspectorBodyLayout {
         InspectorBodyLayout::new()
-            .block(ACTIONS_HEIGHT)
-            .gap(ACTIONS_GAP)
-            .block(SEARCH_HEIGHT)
-            .gap(SEARCH_GAP)
+            .padding(4.0, 4.0)
+            .block(ACTIONS_TOP_PADDING + ACTIONS_HEIGHT)
+            .gap(SET_SELECTOR_GAP)
+            .block(SET_SELECTOR_HEIGHT)
+            .gap(SET_SELECTOR_GAP)
             .block(self.creation_form_height)
-            .gap(if self.creation_form_height > 0.0 { ACTIONS_GAP } else { 0.0 })
-            .block(self.confirmation_height)
-            .gap(if self.confirmation_height > 0.0 { ACTIONS_GAP } else { 0.0 })
+            .gap(if self.creation_form_height > 0.0 { FORM_GAP } else { 0.0 })
             .block(self.visible_content_height)
     }
 
     fn title(&self) -> &str {
         "Library"
     }
+}
+
+fn action_button_rects(row_rect: Rect) -> (Rect, Rect) {
+    let gap = layout::WIDGET_SPACING;
+    let width = ((row_rect.w - gap) / 2.0).max(0.0);
+    let y = row_rect.y + ACTIONS_TOP_PADDING;
+    let choose_png = Rect::new(row_rect.x, y, width, ACTIONS_HEIGHT);
+    let delete_set = Rect::new(choose_png.right() + gap, y, width, ACTIONS_HEIGHT);
+    (choose_png, delete_set)
+}
+
+fn delete_confirmation_message(set_name: &str, placement_count: usize, room_count: usize) -> String {
+    if placement_count == 0 {
+        return format!("Delete {set_name}?");
+    }
+    let placement_label = if placement_count == 1 { "placement" } else { "placements" };
+    let room_label = if room_count == 1 { "room" } else { "rooms" };
+    format!("Delete {set_name}? {placement_count} {placement_label} · {room_count} {room_label}")
 }
 
 fn draw_grid_input(
@@ -496,4 +392,27 @@ fn draw_grid_input(
         .max(max)
         .show(ctx);
     value.clamp(min, max) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{action_button_rects, delete_confirmation_message};
+    use bishop::prelude::Rect;
+
+    #[test]
+    fn library_actions_share_the_row_width_with_equal_spacing() {
+        let (choose_png, delete_set) = action_button_rects(Rect::new(10.0, 20.0, 300.0, 30.0));
+
+        assert_eq!(choose_png, Rect::new(10.0, 26.0, 145.0, 30.0));
+        assert_eq!(delete_set, Rect::new(165.0, 26.0, 145.0, 30.0));
+    }
+
+    #[test]
+    fn tile_set_delete_confirmation_is_concise_and_mentions_placements() {
+        assert_eq!(
+            delete_confirmation_message("Grass", 3, 2),
+            "Delete Grass? 3 placements · 2 rooms",
+        );
+        assert_eq!(delete_confirmation_message("Grass", 0, 0), "Delete Grass?");
+    }
 }

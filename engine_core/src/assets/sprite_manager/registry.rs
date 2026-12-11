@@ -1,6 +1,41 @@
 use super::*;
 
 impl SpriteManager {
+    /// Registers a sprite's asset-relative path in the runtime lookup cache.
+    pub fn register_asset_path(&mut self, id: SpriteId, path: PathBuf) -> Result<(), String> {
+        if self
+            .sprite_id_to_path
+            .get(&id)
+            .is_some_and(|existing_path| existing_path != &path)
+        {
+            return Err(format!("Sprite id {:?} is already registered to another path", id));
+        }
+        if self
+            .path_to_sprite_id
+            .get(&path)
+            .is_some_and(|existing_id| *existing_id != id)
+        {
+            return Err(format!("Sprite path '{}' is already registered", path.display()));
+        }
+
+        self.sprite_id_to_path.insert(id, path.clone());
+        self.path_to_sprite_id.insert(path, id);
+        self.restore_next_sprite_id();
+        Ok(())
+    }
+
+    /// Removes a sprite's asset-relative path and any loaded runtime texture.
+    pub fn unregister_asset_path(&mut self, id: SpriteId) {
+        if let Some(path) = self.sprite_id_to_path.remove(&id) {
+            self.path_to_sprite_id.remove(&path);
+        }
+        self.textures.remove(&id);
+        self.ref_counts.remove(&id);
+        self.pending_texture_reads.remove(&id);
+        self.failed_texture_reads.remove(&id);
+        self.restore_next_sprite_id();
+    }
+
     /// Initialize all assets for the game.
     pub fn init_manager(loader: &impl TextureLoader, game: &mut Game) {
         Self::init_editor_metadata(&game.asset_registry, &mut game.sprite_manager);

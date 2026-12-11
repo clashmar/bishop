@@ -1,3 +1,4 @@
+pub mod aseprite_import;
 pub mod background_module;
 mod brush_preview;
 pub mod resize_handle;

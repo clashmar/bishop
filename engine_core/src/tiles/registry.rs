@@ -1,7 +1,11 @@
 use crate::ecs::SpriteId;
-use crate::tiles::{TileDef, TileDefId, TileGrid, TileGridError, TileSet, TileSetId, TileSetSource};
+use crate::storage::resource_manifest::ResourceKey;
+use crate::tiles::{
+    TileDef, TileDefId, TileGrid, TileGridError, TileSet, TileSetId, TileSetRefreshEntry,
+    TileSetSource,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Stores authored tile definitions by id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -69,6 +73,80 @@ impl TileRegistry {
     ) -> Result<Option<TileSetSource>, TileSetId> {
         let set = self.sets.get_mut(&id).ok_or(id)?;
         Ok(std::mem::replace(&mut set.source, source))
+    }
+
+    /// Replaces a tile set's grid entries while retaining selected definition IDs.
+    ///
+    /// New entries with no existing ID receive fresh definitions. Existing definitions
+    /// that are not present in `entries` are removed. The previous set and definitions
+    /// are returned for undo or rollback.
+    pub fn replace_set_grid(
+        &mut self,
+        id: TileSetId,
+        grid: TileGrid,
+        source_path: ResourceKey,
+        entries: Vec<TileSetRefreshEntry>,
+    ) -> Result<(TileSet, Vec<(TileDefId, TileDef)>), TileSetId> {
+        let set = self.sets.get(&id).ok_or(id)?;
+        let mut used_ids = BTreeSet::new();
+        let mut used_cells = BTreeSet::new();
+        for entry in &entries {
+            if !used_cells.insert(entry.cell) {
+                return Err(id);
+            }
+            if let Some(tile_id) = entry.existing_tile_id {
+                if !used_ids.insert(tile_id)
+                    || self.tile_set_by_definition.get(&tile_id) != Some(&id)
+                    || !self.definitions.contains_key(&tile_id)
+                {
+                    return Err(id);
+                }
+            }
+        }
+
+        let previous_set = set.clone();
+        let mut previous_definitions = Vec::with_capacity(previous_set.tile_ids.len());
+        for tile_id in &previous_set.tile_ids {
+            let definition = self.definitions.get(tile_id).ok_or(id)?;
+            previous_definitions.push((*tile_id, definition.clone()));
+        }
+        let sprite_id = previous_set.sprite_id;
+        let mut new_tile_ids = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            let tile_id = match entry.existing_tile_id {
+                Some(tile_id) => tile_id,
+                None => self.insert(TileDef {
+                    sprite_id,
+                    components: Vec::new(),
+                }),
+            };
+            new_tile_ids.push(tile_id);
+        }
+
+        let retained_ids = new_tile_ids.iter().copied().collect::<BTreeSet<_>>();
+        self.tile_set_by_definition.retain(|_, set_id| *set_id != id);
+        for tile_id in &previous_set.tile_ids {
+            if !retained_ids.contains(tile_id) {
+                self.definitions.remove(tile_id);
+            }
+        }
+        let entry_cells = new_tile_ids
+            .iter()
+            .copied()
+            .zip(entries.iter().map(|entry| entry.cell))
+            .collect();
+        let source = TileSetSource { source_path, grid, entry_cells };
+        let set = self.sets.get_mut(&id).ok_or(id)?;
+        set.replace_grid(
+            grid,
+            new_tile_ids.clone(),
+            entries.iter().map(|entry| entry.region).collect(),
+            source,
+        );
+        for tile_id in new_tile_ids {
+            self.tile_set_by_definition.insert(tile_id, id);
+        }
+        Ok((previous_set, previous_definitions))
     }
 
     /// Returns the set that owns `tile_id`.
@@ -161,7 +239,96 @@ impl TileRegistry {
 mod tests {
     use super::*;
     use crate::ecs::{Solid, SpriteId};
-    use crate::tiles::tile_definition_component_snapshot;
+    use crate::storage::resource_manifest::ResourceKey;
+    use crate::tiles::{
+        GridCell, TileRegion, TileSetRefreshEntry, tile_definition_component_snapshot,
+    };
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn tile_registry_refresh_when_grid_changes_then_preserves_matches_and_returns_undo_snapshot() {
+        let mut registry = TileRegistry::default();
+        let old_grid = TileGrid {
+            tile_width: 8,
+            tile_height: 8,
+            margin_x: 0,
+            margin_y: 0,
+            spacing_x: 0,
+            spacing_y: 0,
+        };
+        let set_id = registry
+            .create_grid_set("terrain".to_string(), SpriteId(7), old_grid, 16, 8)
+            .expect("old source should fit grid");
+        let old_set = registry.get_set(set_id).expect("set should exist");
+        let retained_id = old_set.tile_ids[0];
+        let removed_id = old_set.tile_ids[1];
+        let source_path = ResourceKey::from_wire("assets/tile_sources/terrain.aseprite")
+            .expect("valid source key should parse");
+        let old_source = TileSetSource {
+            source_path: source_path.clone(),
+            grid: old_grid,
+            entry_cells: BTreeMap::from([
+                (retained_id, GridCell { column: 0, row: 0 }),
+                (removed_id, GridCell { column: 1, row: 0 }),
+            ]),
+        };
+        registry
+            .replace_set_source(set_id, Some(old_source))
+            .expect("set source should be replaceable");
+        let component = tile_definition_component_snapshot(Solid(true));
+        registry.replace(
+            retained_id,
+            TileDef {
+                sprite_id: SpriteId(7),
+                components: vec![component.clone()],
+            },
+        );
+        let new_grid = TileGrid {
+            tile_width: 8,
+            tile_height: 8,
+            margin_x: 1,
+            margin_y: 0,
+            spacing_x: 0,
+            spacing_y: 0,
+        };
+
+        let undo = registry
+            .replace_set_grid(
+                set_id,
+                new_grid,
+                source_path,
+                vec![
+                    TileSetRefreshEntry {
+                        existing_tile_id: Some(retained_id),
+                        cell: GridCell { column: 0, row: 0 },
+                        region: TileRegion { x: 1, y: 0, width: 8, height: 8 },
+                    },
+                    TileSetRefreshEntry {
+                        existing_tile_id: None,
+                        cell: GridCell { column: 1, row: 0 },
+                        region: TileRegion { x: 9, y: 0, width: 8, height: 8 },
+                    },
+                ],
+            )
+            .expect("valid refresh should replace grid data");
+
+        let refreshed = registry.get_set(set_id).expect("set should remain");
+        assert_eq!(refreshed.grid, new_grid);
+        assert_eq!(refreshed.tile_ids.len(), 2);
+        assert_eq!(registry.get(retained_id).unwrap().components, vec![component.clone()]);
+        assert!(registry.get(removed_id).is_none());
+        assert!(refreshed.source.is_some());
+        assert!(registry
+            .set_for_definition(refreshed.tile_ids[1])
+            .is_some());
+
+        registry.remove_set(set_id).expect("refreshed set should remove");
+        registry.restore_set(undo.0, undo.1);
+        let restored = registry.get_set(set_id).expect("undo snapshot should restore");
+        assert_eq!(restored.tile_ids, vec![retained_id, removed_id]);
+        assert_eq!(restored.grid, old_grid);
+        assert_eq!(registry.get(retained_id).unwrap().components, vec![component]);
+    }
 
     #[test]
     fn tile_registry_round_trip_when_serialized_then_tile_definitions_persist() {

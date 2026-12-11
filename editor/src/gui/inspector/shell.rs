@@ -294,7 +294,7 @@ impl Inspector {
             ActivePane::Game | ActivePane::World | ActivePane::WorldOverview | ActivePane::Room => {
                 inspector::HEADER_HEIGHT
             }
-            ActivePane::Tilemap => 0.0,
+            ActivePane::Tilemap => inspector::HEADER_HEIGHT,
             ActivePane::Entity => self.entity.as_ref().map_or(0.0, |e| e.header_height()),
             ActivePane::Empty => 0.0,
         }

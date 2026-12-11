@@ -1,20 +1,24 @@
 pub mod details_module;
 pub mod library_module;
+pub mod source_module;
+mod palette_grid;
 mod set_source_preview;
 
 use self::details_module::TilemapDetailsModule;
 use self::library_module::TilemapLibraryModule;
+use self::source_module::TilemapSourceModule;
 use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
 use crate::shared::scene_ui::inspector::{InspectorContent, InspectorContext, InspectorOutput};
 use crate::tilemap::background_module::BackgroundModule;
 use bishop::prelude::*;
+use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::game::GameCtxMut;
 use engine_core::tiles::{TileDefId, TileRegistry, TileSetId};
 use widgets::constants::layout;
 
 const OUTER_PADDING: f32 = 10.0;
-const BACKGROUND_SECTION_HEIGHT: f32 = 70.0;
+const BACKGROUND_BODY_HEIGHT: f32 = 36.0;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct TilemapPaneState {
@@ -22,7 +26,6 @@ pub(super) struct TilemapPaneState {
     pub(super) selected_tile_id: Option<TileDefId>,
     pub(super) brush_tile_id: Option<TileDefId>,
     pub(super) pending_select_newest_set: bool,
-    pub(super) pending_delete_set: Option<TileSetId>,
 }
 
 pub(super) fn sorted_tile_set_ids(tile_registry: &TileRegistry) -> Vec<TileSetId> {
@@ -38,6 +41,7 @@ impl TilemapPaneState {
         };
         self.selected_set_id = Some(set_id);
         self.selected_tile_id = set.tile_ids.first().copied();
+        self.brush_tile_id = self.selected_tile_id;
     }
 
     fn select_entry(&mut self, tile_registry: &TileRegistry, tile_id: TileDefId) {
@@ -46,12 +50,7 @@ impl TilemapPaneState {
         };
         self.selected_set_id = Some(set_id);
         self.selected_tile_id = Some(tile_id);
-    }
-
-    fn set_brush_entry(&mut self, tile_registry: &TileRegistry, tile_id: TileDefId) {
-        if tile_registry.set_for_definition(tile_id).is_some() {
-            self.brush_tile_id = Some(tile_id);
-        }
+        self.brush_tile_id = Some(tile_id);
     }
 
     fn reconcile(&mut self, tile_registry: &TileRegistry) {
@@ -61,12 +60,7 @@ impl TilemapPaneState {
             self.selected_tile_id = None;
             self.brush_tile_id = None;
             self.pending_select_newest_set = false;
-            self.pending_delete_set = None;
             return;
-        }
-
-        if self.pending_delete_set.is_some_and(|set_id| tile_registry.get_set(set_id).is_none()) {
-            self.pending_delete_set = None;
         }
 
         if self.pending_select_newest_set {
@@ -107,12 +101,49 @@ impl TilemapPaneState {
     }
 }
 
+impl PropertyModule<TilemapPaneState> for BackgroundModule {
+    fn visible(&self, _target: &TilemapPaneState, game_ctx: &GameCtxMut) -> bool {
+        game_ctx
+            .world
+            .as_deref()
+            .is_some_and(|world| world.current_room().is_some())
+    }
+
+    fn draw(
+        &mut self,
+        ctx: &mut WgpuContext,
+        rect: Rect,
+        _target: &mut TilemapPaneState,
+        game_ctx: &mut GameCtxMut,
+        _insp_ctx: &InspectorContext,
+    ) {
+        if let Some(room) = game_ctx
+            .world
+            .as_deref_mut()
+            .and_then(|world| world.current_room_mut())
+        {
+            self.draw(ctx, rect, &mut room.current_variant_mut().background);
+        }
+    }
+
+    fn body_layout(&self) -> InspectorBodyLayout {
+        InspectorBodyLayout::new()
+            .padding(4.0, 4.0)
+            .block(BACKGROUND_BODY_HEIGHT)
+    }
+
+    fn title(&self) -> &str {
+        "Background"
+    }
+}
+
 /// Inspector content for tilemap authoring in room tile mode.
 pub struct TilemapProperties {
     state: TilemapPaneState,
     library: CollapsiblePropertyModule<TilemapPaneState, TilemapLibraryModule>,
+    source: CollapsiblePropertyModule<TilemapPaneState, TilemapSourceModule>,
     details: CollapsiblePropertyModule<TilemapPaneState, TilemapDetailsModule>,
-    background: BackgroundModule,
+    background: CollapsiblePropertyModule<TilemapPaneState, BackgroundModule>,
 }
 
 impl TilemapProperties {
@@ -120,8 +151,9 @@ impl TilemapProperties {
         Self {
             state: TilemapPaneState::default(),
             library: CollapsiblePropertyModule::new(TilemapLibraryModule::new()),
+            source: CollapsiblePropertyModule::new(TilemapSourceModule::new()),
             details: CollapsiblePropertyModule::new(TilemapDetailsModule::new()),
-            background: BackgroundModule::new(),
+            background: CollapsiblePropertyModule::new(BackgroundModule::new()),
         }
     }
 
@@ -146,19 +178,39 @@ impl TilemapProperties {
         self.state.selected_tile_id = Some(tile_id);
         self.state.brush_tile_id = Some(tile_id);
         self.state.pending_select_newest_set = false;
+        self.details.set_expanded(true);
     }
 
     /// Collapses tilemap properties and nested component modules.
     pub fn collapse_all(&mut self) {
         self.library.set_expanded(false);
+        self.source.set_expanded(false);
         self.details.set_expanded(false);
         self.details.inner_mut().collapse_all();
+        self.background.set_expanded(false);
+    }
+
+    fn expand_details_after_selection(
+        &mut self,
+        previous_selection: Option<TileDefId>,
+        previous_expansion: &mut Option<bool>,
+    ) {
+        if previous_selection != self.state.selected_tile_id
+            && self.state.selected_tile_id.is_some()
+            && self.details.expansion_state() == Some(false)
+        {
+            *previous_expansion = Some(false);
+            self.details.set_expanded(true);
+        }
     }
 }
 
 impl InspectorContent for TilemapProperties {
     fn has_collapsible_modules(&self) -> bool {
-        self.library.expansion_state().is_some() || self.details.expansion_state().is_some()
+        self.library.expansion_state().is_some()
+            || self.source.expansion_state().is_some()
+            || self.details.expansion_state().is_some()
+            || self.background.expansion_state().is_some()
     }
 
     fn collapse_all(&mut self) {
@@ -173,28 +225,53 @@ impl InspectorContent for TilemapProperties {
         game_ctx: &mut GameCtxMut,
         insp_ctx: &InspectorContext,
     ) -> InspectorOutput {
+        let mut details_previous_expansion = self.details.expansion_state();
+        let selected_before_reconcile = self.state.selected_tile_id;
         self.state.reconcile(game_ctx.tile_registry);
+        self.expand_details_after_selection(
+            selected_before_reconcile,
+            &mut details_previous_expansion,
+        );
 
         let mut y = rect.y + OUTER_PADDING;
         let content_x = rect.x + OUTER_PADDING;
-        let content_w = rect.w - OUTER_PADDING * 2.0;
+        let content_w = (rect.w - OUTER_PADDING * 2.0).max(0.0);
 
         let mut output = InspectorOutput::default();
         if self.library.visible(&self.state, game_ctx) {
             let height = self.library.height();
             let module_rect = Rect::new(content_x, y, content_w, height);
             let previous_expansion = self.library.expansion_state();
+            let selected_before_library = self.state.selected_tile_id;
             self.library
                 .draw(ctx, module_rect, &mut self.state, game_ctx, insp_ctx);
+            self.expand_details_after_selection(
+                selected_before_library,
+                &mut details_previous_expansion,
+            );
             output.expanded_module_rect =
                 self.library.expansion_reveal_rect(previous_expansion, module_rect);
+            y += height + layout::WIDGET_SPACING;
+        }
+
+        if self.source.visible(&self.state, game_ctx) {
+            let height = self.source.height();
+            let module_rect = Rect::new(content_x, y, content_w, height);
+            let previous_expansion = self.source.expansion_state();
+            self.source
+                .draw(ctx, module_rect, &mut self.state, game_ctx, insp_ctx);
+            if output.expanded_module_rect.is_none() {
+                output.expanded_module_rect =
+                    self.source.expansion_reveal_rect(previous_expansion, module_rect);
+            }
             y += height + layout::WIDGET_SPACING;
         }
 
         if self.details.visible(&self.state, game_ctx) {
             let height = self.details.height();
             let module_rect = Rect::new(content_x, y, content_w, height);
-            let previous_expansion = self.details.expansion_state();
+            let previous_expansion = details_previous_expansion
+                .or_else(|| self.details.expansion_state());
             self.details
                 .draw(ctx, module_rect, &mut self.state, game_ctx, insp_ctx);
             if output.expanded_module_rect.is_none() {
@@ -207,14 +284,17 @@ impl InspectorContent for TilemapProperties {
             y += height + layout::WIDGET_SPACING;
         }
 
-        if let Some(room) = game_ctx
-            .world
-            .as_deref_mut()
-            .and_then(|world| world.current_room_mut())
-        {
-            let background_rect = Rect::new(content_x, y, content_w, BACKGROUND_SECTION_HEIGHT);
+        if self.background.visible(&self.state, game_ctx) {
+            let height = self.background.height();
+            let module_rect = Rect::new(content_x, y, content_w, height);
+            let previous_expansion = self.background.expansion_state();
+            self.background.inner_mut().set_blocked(blocked);
             self.background
-                .draw(ctx, background_rect, &mut room.current_variant_mut().tilemap, blocked);
+                .draw(ctx, module_rect, &mut self.state, game_ctx, insp_ctx);
+            if output.expanded_module_rect.is_none() {
+                output.expanded_module_rect =
+                    self.background.expansion_reveal_rect(previous_expansion, module_rect);
+            }
         }
 
         output
@@ -231,17 +311,16 @@ impl InspectorContent for TilemapProperties {
             height += self.library.height() + layout::WIDGET_SPACING;
         }
 
+        if self.source.visible(&self.state, game_ctx) {
+            height += self.source.height() + layout::WIDGET_SPACING;
+        }
+
         if self.details.visible(&self.state, game_ctx) {
             height += self.details.height() + layout::WIDGET_SPACING;
         }
 
-        if game_ctx
-            .world
-            .as_deref()
-            .and_then(|world| world.current_room())
-            .is_some()
-        {
-            height += BACKGROUND_SECTION_HEIGHT;
+        if self.background.visible(&self.state, game_ctx) {
+            height += self.background.height();
         }
 
         height + OUTER_PADDING
@@ -300,17 +379,16 @@ mod tests {
     }
 
     #[test]
-    fn tile_palette_when_entry_is_selected_then_active_brush_stays_independent() {
+    fn tile_palette_when_entry_is_clicked_then_it_becomes_the_active_brush() {
         let mut registry = TileRegistry::default();
         let (_, first_entries) = create_grid_set(&mut registry, "First", SpriteId(1), 16);
-        let (_, second_entries) = create_grid_set(&mut registry, "Second", SpriteId(2), 8);
+        create_grid_set(&mut registry, "Second", SpriteId(2), 8);
         let mut state = TilemapPaneState::default();
 
-        state.set_brush_entry(&registry, second_entries[0]);
         state.select_entry(&registry, first_entries[1]);
 
         assert_eq!(state.selected_tile_id, Some(first_entries[1]));
-        assert_eq!(state.brush_tile_id, Some(second_entries[0]));
+        assert_eq!(state.brush_tile_id, Some(first_entries[1]));
     }
 
     #[test]
@@ -322,10 +400,12 @@ mod tests {
         properties.state.selected_set_id = Some(first_set);
         properties.state.selected_tile_id = Some(first_entries[1]);
         properties.state.brush_tile_id = Some(first_entries[0]);
+        properties.details.set_expanded(false);
 
         properties.select_picked_tile(&registry, Some(second_entries[0]));
 
         assert_eq!(properties.state.selected_set_id, Some(second_set));
+        assert_eq!(properties.details.expansion_state(), Some(true));
         assert_eq!(properties.state.selected_tile_id, Some(second_entries[0]));
         assert_eq!(properties.state.brush_tile_id, Some(second_entries[0]));
     }
@@ -413,7 +493,6 @@ mod tests {
             selected_tile_id: Some(TileDefId(1)),
             brush_tile_id: Some(TileDefId(1)),
             pending_select_newest_set: true,
-            pending_delete_set: Some(TileSetId(1)),
         };
 
         state.reconcile(&registry);
@@ -421,17 +500,18 @@ mod tests {
         assert_eq!(state.selected_set_id, None);
         assert_eq!(state.selected_tile_id, None);
         assert_eq!(state.brush_tile_id, None);
-        assert_eq!(state.pending_delete_set, None);
         assert!(!state.pending_select_newest_set);
     }
 
     #[test]
-    fn collapse_all_collapses_library_and_details_modules() {
+    fn collapse_all_collapses_library_source_details_and_background_modules() {
         let mut properties = TilemapProperties::new();
 
         properties.collapse_all();
 
         assert_eq!(properties.library.expansion_state(), Some(false));
+        assert_eq!(properties.source.expansion_state(), Some(false));
         assert_eq!(properties.details.expansion_state(), Some(false));
+        assert_eq!(properties.background.expansion_state(), Some(false));
     }
 }

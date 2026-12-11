@@ -8,6 +8,7 @@ use crate::gui::modals::{
     ModalHandler,
 };
 use crate::editor_global::push_command;
+use crate::storage::resource_open::open_file_with_default;
 use crate::Editor;
 use bishop::prelude::*;
 use engine_core::assets::*;
@@ -315,7 +316,9 @@ pub(crate) fn open_resource(path: &std::path::Path, editor: &mut Editor) -> Reso
         return ResourceOpenResult::Handled;
     }
 
-    open_file_with_default(path, editor);
+    if let Err(error) = open_file_with_default(path) {
+        editor.toast = Some(Toast::new(error, 3.0));
+    }
     ResourceOpenResult::Handled
 }
 
@@ -358,20 +361,6 @@ fn registerable_kind(path: &std::path::Path) -> Option<AssetKind> {
 
 fn asset_key_for_entry(entry: &Entry, registry: &AssetRegistry) -> Option<AssetKey> {
     registry.key_for_full_path(&entry.path)
-}
-
-fn open_file_with_default(path: &std::path::Path, editor: &mut Editor) {
-    let result = if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(path).status()
-    } else if cfg!(target_os = "windows") {
-        std::process::Command::new("explorer").arg(path).status()
-    } else {
-        std::process::Command::new("xdg-open").arg(path).status()
-    };
-
-    if result.is_err() {
-        editor.toast = Some(Toast::new("Could not open resource.", 3.0));
-    }
 }
 
 fn reveal_in_system_browser(path: &std::path::Path, editor: &mut Editor) {

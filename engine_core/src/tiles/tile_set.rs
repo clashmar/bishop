@@ -169,6 +169,19 @@ impl TileSet {
         self.regions.get(&tile_id).copied()
     }
 
+    pub(crate) fn replace_grid(
+        &mut self,
+        grid: TileGrid,
+        tile_ids: Vec<TileDefId>,
+        regions: Vec<TileRegion>,
+        source: TileSetSource,
+    ) {
+        self.grid = grid;
+        self.regions = tile_ids.iter().copied().zip(regions).collect();
+        self.tile_ids = tile_ids;
+        self.source = Some(source);
+    }
+
     pub(crate) fn remove_tile(&mut self, tile_id: TileDefId) {
         self.tile_ids.retain(|id| *id != tile_id);
         self.regions.remove(&tile_id);

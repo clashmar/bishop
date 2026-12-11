@@ -4,6 +4,7 @@ pub mod game_io;
 pub mod lua_stub_gen;
 pub mod menus;
 pub mod prefab_palettes;
+pub mod resource_open;
 pub mod scaffolding;
 pub mod sound_presets;
 pub mod web_preview;

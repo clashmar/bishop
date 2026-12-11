@@ -12,4 +12,5 @@ pub(super) use engine_core::tiles::{
 };
 pub(super) use engine_core::worlds::{RoomId, RoomLayer};
 
+mod aseprite_tileset_cmd_tests;
 mod tile_set_cmd_tests;

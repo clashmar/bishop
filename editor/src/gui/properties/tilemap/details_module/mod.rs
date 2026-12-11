@@ -24,6 +24,7 @@ use widgets::*;
 
 const ACTIONS_HEIGHT: f32 = layout::DEFAULT_FIELD_HEIGHT;
 const ACTIONS_GAP: f32 = layout::WIDGET_SPACING;
+const ACTIONS_TOP_PADDING: f32 = 6.0;
 const EMPTY_HEIGHT: f32 = layout::DEFAULT_FIELD_HEIGHT;
 
 fn capture_expanded_module_rect(
@@ -106,7 +107,12 @@ impl TileEntryComponentEditor {
 
         let before_frame = self.capture_temp_definition(tile_def.sprite_id);
         let addable = self.build_addable_components();
-        let add_rect = Rect::new(rect.x, rect.y, rect.w, ACTIONS_HEIGHT);
+        let add_rect = Rect::new(
+            rect.x,
+            rect.y + ACTIONS_TOP_PADDING,
+            rect.w,
+            ACTIONS_HEIGHT,
+        );
         if let Some(component) = Dropdown::new(
             self.add_component_dropdown_id,
             add_rect,
@@ -115,8 +121,6 @@ impl TileEntryComponentEditor {
             |component| component.to_string(),
         )
         .filterable()
-        .menu_style()
-        .button_text_color(colors::DEFAULT_TEXT_COLOR)
         .blocked(addable.is_empty())
         .show(ctx)
         {
@@ -124,11 +128,10 @@ impl TileEntryComponentEditor {
                 add_tile_definition_component_by_type_name(temp_ctx, entity, component.type_name);
             });
         }
-
         let mut any_module_editing = false;
         let mut expanded_module_rect = None;
         let mut pending_removals = Vec::new();
-        let mut y = rect.y + ACTIONS_HEIGHT + ACTIONS_GAP;
+        let mut y = add_rect.bottom() + ACTIONS_GAP;
 
         for module in &mut self.modules {
             if !module.visible(&self.temp_ecs, self.temp_entity) {
@@ -387,7 +390,7 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
             );
             return;
         };
-        if !draw_tile_set_source_preview(ctx, rect, tile_id, &set, game_ctx) {
+        if !draw_tile_set_source_preview(ctx, rect, tile_id, &set) {
             self.has_selection = false;
             self.component_editor.clear_selection();
             ctx.draw_text(
@@ -417,7 +420,9 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
             return InspectorBodyLayout::new().block(layout::DEFAULT_FIELD_HEIGHT);
         }
 
-        InspectorBodyLayout::new().block(TILE_SET_SOURCE_INFO_HEIGHT + self.component_editor.body_height())
+        InspectorBodyLayout::new()
+            .padding(4.0, 4.0)
+            .block(TILE_SET_SOURCE_INFO_HEIGHT + self.component_editor.body_height())
     }
 
     fn title(&self) -> &str {
