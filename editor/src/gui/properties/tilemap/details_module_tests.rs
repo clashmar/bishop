@@ -1,7 +1,7 @@
 use super::*;
 use crate::shared::scene_ui::inspector::test_utils::FakeInspectorModule;
 use engine_core::ecs::{
-    Occluder, OccluderSource, PointLightLayerScope, Solid, SpriteId, TilePlacement,
+    Occluder, OccluderSource, LightingLayerScope, Solid, SpriteId, TilePlacement,
 };
 use engine_core::tiles::tile_definition_component_snapshot;
 
@@ -63,7 +63,9 @@ fn collapse_all_collapses_nested_component_modules() {
 fn tile_details_when_component_snapshot_changes_then_preserves_tile_cell_occluder() {
     let occluder = Occluder {
         source: OccluderSource::TileCell,
-        layer_scope: PointLightLayerScope::AllVisibleLayers,
+        layer_scope: LightingLayerScope::AllVisibleLayers,
+        occlusion: 1.0,
+        self_shadow: false,
     };
     let mut editor = TileDefinitionComponentEditor::new();
     editor.temp_entity = editor

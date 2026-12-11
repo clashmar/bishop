@@ -4,6 +4,19 @@
 ---@alias vec2 { x: number, y: number }
 ---@alias vec3 { x: number, y: number, z: number }
 
+---@alias LightingLayerScope "owning_layer"|"all_visible_layers"
+---@alias LightStyle "smooth"|"pixel"
+
+---@class LightSettings
+---@field color number[]
+---@field intensity number
+---@field layer_scope LightingLayerScope
+---@field style LightStyle
+---@field pixel_size integer
+
+---@class ShadowSettings
+---@field softness number
+
 ---@class Active
 ---@field active boolean
 ---@field pin_count number
@@ -16,6 +29,16 @@
 ---@field sprite_cache table
 ---@field flip_x boolean
 ---@field speed_multiplier number
+
+---@class AreaLight
+---@field offset vec2
+---@field width number
+---@field height number
+---@field rotation_degrees number
+---@field range number
+---@field attenuation number
+---@field settings LightSettings
+---@field shadow ShadowSettings
 
 ---@class AudioSource
 ---@field groups table
@@ -52,12 +75,8 @@
 ---@class Global
 
 ---@class Glow
----@field color vec3
----@field intensity number
+---@field settings LightSettings
 ---@field halo_spread number
----@field layer_scope table
----@field style table
----@field pixel_size number
 
 ---@alias GravityScale number
 
@@ -88,6 +107,8 @@
 ---@class Occluder
 ---@field source table
 ---@field layer_scope table
+---@field occlusion number
+---@field self_shadow boolean
 
 ---@alias Parent Entity
 
@@ -105,13 +126,10 @@
 
 ---@class PointLight
 ---@field offset vec2
----@field color vec3
----@field intensity number
+---@field settings LightSettings
+---@field shadow ShadowSettings
 ---@field radius number
 ---@field attenuation number
----@field layer_scope table
----@field style table
----@field pixel_size number
 
 ---@class RoomCamera
 ---@field zoom vec2
@@ -137,6 +155,16 @@
 ---@field max_width table
 ---@field show_background boolean
 ---@field background_color table
+
+---@class SpotLight
+---@field offset vec2
+---@field direction vec2
+---@field range number
+---@field attenuation number
+---@field inner_angle_degrees number
+---@field outer_angle_degrees number
+---@field settings LightSettings
+---@field shadow ShadowSettings
 
 ---@class Sprite
 ---@field sprite number
@@ -174,6 +202,7 @@
 ---@class ComponentId
 ---@field Active "Active"
 ---@field Animation "Animation"
+---@field AreaLight "AreaLight"
 ---@field AudioSource "AudioSource"
 ---@field Children "Children"
 ---@field Collider "Collider"
@@ -201,6 +230,7 @@
 ---@field Sensor "Sensor"
 ---@field Solid "Solid"
 ---@field SpeechBubble "SpeechBubble"
+---@field SpotLight "SpotLight"
 ---@field Sprite "Sprite"
 ---@field SubPixel "SubPixel"
 ---@field TilePlacement "TilePlacement"
@@ -214,6 +244,7 @@ local C = {}
 
 C.Active = "Active"
 C.Animation = "Animation"
+C.AreaLight = "AreaLight"
 C.AudioSource = "AudioSource"
 C.Children = "Children"
 C.Collider = "Collider"
@@ -241,6 +272,7 @@ C.Script = "Script"
 C.Sensor = "Sensor"
 C.Solid = "Solid"
 C.SpeechBubble = "SpeechBubble"
+C.SpotLight = "SpotLight"
 C.Sprite = "Sprite"
 C.SubPixel = "SubPixel"
 C.TilePlacement = "TilePlacement"

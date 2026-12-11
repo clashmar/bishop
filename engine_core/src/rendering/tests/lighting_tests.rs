@@ -1,6 +1,6 @@
 use super::*;
 use bishop::{material::EmissionPassParams, vec2, vec3, Camera2D};
-use crate::ecs::{Glow, PointLight, PointLightLayerScope, Sprite, SpriteId, Transform};
+use crate::ecs::{Glow, PointLight, LightingLayerScope, Sprite, SpriteId, Transform};
 use crate::rendering::test_support::{render_state, room_visibility_context};
 use crate::worlds::test_utils::make_room;
 use crate::worlds::{BackRoomLayer, RoomId, World, WorldId};
@@ -15,11 +15,11 @@ fn emission_params_preserve_routed_target_pixel_settings() {
         16.0,
     );
     let mut glow = Glow::default();
-    glow.color = vec3(0.2, 0.5, 0.9);
-    glow.intensity = 3.5;
+    glow.settings.color = vec3(0.2, 0.5, 0.9);
+    glow.settings.intensity = 3.5;
     glow.halo_spread = 4.0;
-    glow.style = PointLightStyle::Pixel;
-    glow.pixel_size = 2;
+    glow.settings.style = LightStyle::Pixel;
+    glow.settings.pixel_size = 2;
     let mut ecs = Ecs::default();
     ecs.create_entity()
         .with(Transform {
@@ -94,7 +94,10 @@ fn point_light_layer_scope_respects_visible_layers_and_owner_layer() {
     );
     let owning_layer_light = PointLight::default();
     let all_visible_light = PointLight {
-        layer_scope: PointLightLayerScope::AllVisibleLayers,
+        settings: crate::ecs::LightSettings {
+            layer_scope: LightingLayerScope::AllVisibleLayers,
+            ..Default::default()
+        },
         ..Default::default()
     };
 

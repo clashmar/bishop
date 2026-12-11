@@ -9,11 +9,14 @@ use engine_core::ecs::inspector::factory::ModuleFactoryEntry;
 use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::ecs::inspector::module::{CollapsibleComponentModule, InspectorModule};
 use engine_core::ecs::{
-    Collider, Ecs, Entity, Occluder, OccluderSource, PointLightLayerScope, Shape2D,
+    Collider, Ecs, Entity, Occluder, OccluderSource, LightingLayerScope, Shape2D,
     ShapeDimension, TilePlacement,
 };
 use engine_core::game::GameCtxMut;
-use widgets::{Button, Dropdown, NumberInput, Widget, WidgetId};
+use widgets::{
+    Button, Checkbox, Dropdown, NumberInput, Slider, SliderState, Widget, WidgetId,
+    constants::layout,
+};
 
 use crate::editor_assets::assets::{move_icon, refresh_icon};
 use crate::gui::inspector::collider_module::default_collider_for_reset;
@@ -57,6 +60,7 @@ const SHAPE_OPTIONS: [Shape2D; 3] = [
 struct VisibleControls {
     geometry: bool,
     dimension_rows: usize,
+    self_shadow: bool,
 }
 
 /// Edits authored point-light occlusion settings for one entity.
@@ -71,6 +75,7 @@ pub struct OccluderModule {
     capsule_height_id: WidgetId,
     offset_x_id: WidgetId,
     offset_y_id: WidgetId,
+    occlusion_id: WidgetId,
     controls: Cell<VisibleControls>,
 }
 
@@ -101,7 +106,9 @@ impl InspectorModule for OccluderModule {
 
     fn body_layout(&self) -> InspectorBodyLayout {
         let controls = self.controls.get();
-        let rows = 2 + usize::from(controls.geometry) * (1 + controls.dimension_rows + 2);
+        let rows = 3
+            + usize::from(controls.self_shadow)
+            + usize::from(controls.geometry) * (1 + controls.dimension_rows + 2);
         InspectorBodyLayout::new()
             .top_padding(TOP_PADDING)
             .rows(rows, FIELD_GAP)
@@ -190,7 +197,7 @@ impl InspectorModule for OccluderModule {
             self.layer_scope_id,
             field_rect_with_label_width(rect, y, SCOPE_LABEL_WIDTH),
             &occluder.layer_scope.to_string(),
-            &PointLightLayerScope::ALL,
+            &LightingLayerScope::ALL,
             |scope| scope.to_string(),
         )
         .suppressed(blocked)
@@ -199,6 +206,39 @@ impl InspectorModule for OccluderModule {
             occluder.layer_scope = scope;
         }
         y += FIELD_HEIGHT + FIELD_GAP;
+
+        draw_label(ctx, "Occlusion:", rect, y);
+        let (occlusion, occlusion_state) = Slider::new(
+            self.occlusion_id,
+            field_rect(rect, y),
+            0.0,
+            1.0,
+            occluder.occlusion,
+        )
+        .blocked(blocked)
+        .show(ctx);
+        if !blocked && !matches!(occlusion_state, SliderState::Unchanged) {
+            occluder.occlusion = occlusion.clamp(0.0, 1.0);
+        }
+        y += FIELD_HEIGHT + FIELD_GAP;
+
+        if self.controls.get().self_shadow {
+            draw_label(ctx, "Self Shadow:", rect, y);
+            let mut self_shadow = occluder.self_shadow;
+            let checkbox_rect = Rect::new(
+                rect.x + LABEL_WIDTH,
+                y + (FIELD_HEIGHT - layout::DEFAULT_CHECKBOX_DIMS) * 0.5,
+                layout::DEFAULT_CHECKBOX_DIMS,
+                layout::DEFAULT_CHECKBOX_DIMS,
+            );
+            if Checkbox::new(checkbox_rect, &mut self_shadow)
+                .blocked(blocked)
+                .show(ctx)
+            {
+                occluder.self_shadow = self_shadow;
+            }
+            y += FIELD_HEIGHT + FIELD_GAP;
+        }
 
         if let OccluderSource::Geometry { shape, offset } = &mut occluder.source {
             draw_label(ctx, "Shape:", rect, y);
@@ -279,10 +319,9 @@ fn set_geometry_source_to_default(occluder: &mut Occluder, default_collider: &Co
         _ => Shape2D::default(),
     };
     occluder.source = OccluderSource::Geometry {
-        shape,
-        offset: Vec2::ZERO,
+        shape: default_collider.shape.convert_to(shape),
+        offset: default_collider.offset,
     };
-    reset_occluder_to_default(occluder, default_collider);
 }
 
 /// Resets geometry dimensions from the current visual while retaining its shape variant.
@@ -310,12 +349,15 @@ fn visible_controls(source: OccluderSource, is_tile_placement: bool) -> VisibleC
     }
 
     match source {
-        OccluderSource::DisplayedVisualAlpha | OccluderSource::TileCell => {
-            VisibleControls::default()
-        }
+        OccluderSource::DisplayedVisualAlpha => VisibleControls {
+            self_shadow: true,
+            ..VisibleControls::default()
+        },
+        OccluderSource::TileCell => VisibleControls::default(),
         OccluderSource::Geometry { shape, .. } => VisibleControls {
             geometry: true,
             dimension_rows: shape.dimension_fields().iter().flatten().count(),
+            self_shadow: false,
         },
     }
 }

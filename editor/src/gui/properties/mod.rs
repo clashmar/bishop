@@ -17,6 +17,9 @@ pub trait PropertyModule<T> {
         true
     }
 
+    /// Sets whether the module should ignore interactive input.
+    fn set_input_blocked(&mut self, _blocked: bool) {}
+
     /// Draw the module body (inside the collapsible wrapper, when expanded).
     fn draw(
         &mut self,

@@ -1,12 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
 use bishop::prelude::*;
+use bishop::material::LightVisibilityParams;
+use bishop::types::Rect;
 use crate::omni_error;
 use crate::ecs::*;
 use crate::rendering::room_layer_draw::GlowSourceDiagnostic;
 use crate::rendering::room_layer_rendering::{
     ContributionLightingPlan, LayerLightingBuffer, LightingFailure, RoomLightingContribution,
-    alternate_lighting_buffer, fallback_for_lighting_failure,
+    RoutedOccluder, alternate_lighting_buffer, fallback_for_lighting_failure,
 };
 
 struct ContributionTargets {
@@ -30,8 +32,11 @@ pub struct RenderSystem {
     scene_rt: Option<BishopRenderTarget>,
     /// Raw albedo, ping-pong illumination, and final lit targets per contribution.
     contribution_targets: HashMap<RoomLightingContribution, ContributionTargets>,
-    /// Reusable per-light occluder coverage texture.
+    /// Reusable per-occluder coverage texture.
     visibility_mask: Option<BishopRenderTarget>,
+    /// Ping-pong masks accumulate coverage and per-occluder transmission.
+    visibility_mask_a: Option<BishopRenderTarget>,
+    visibility_mask_b: Option<BishopRenderTarget>,
     visibility_mask_dimensions: Option<(u32, u32)>,
     visibility_mask_error: Option<String>,
     /// Final output chosen for presentation.
@@ -55,6 +60,8 @@ impl RenderSystem {
             scene_rt: None,
             contribution_targets: HashMap::new(),
             visibility_mask: None,
+            visibility_mask_a: None,
+            visibility_mask_b: None,
             visibility_mask_dimensions: None,
             visibility_mask_error: None,
             output_rt: None,
@@ -105,19 +112,33 @@ impl RenderSystem {
         });
 
         let needs_visibility_mask = plan.iter().any(|entry| {
-            entry
-                .occlusion_sets
-                .iter()
-                .any(|set| !set.occluders.is_empty())
+            entry.occlusion_sets.iter().any(|set| {
+                set.occluders.iter().any(|occluder| occluder.occlusion > 0.0)
+            })
         });
-        if needs_visibility_mask && self.visibility_mask_dimensions != Some((width, height)) {
+        let visibility_targets_missing = self.visibility_mask.is_none()
+            || self.visibility_mask_a.is_none()
+            || self.visibility_mask_b.is_none();
+        if needs_visibility_mask
+            && (self.visibility_mask_dimensions != Some((width, height))
+                || visibility_targets_missing)
+        {
             self.visibility_mask_dimensions = Some((width, height));
-            let mask = ctx.create_drawable_render_target(width, height);
-            if let Some(error) = ctx.render_target_error(&mask) {
+            let coverage = ctx.create_drawable_render_target(width, height);
+            let visibility_a = ctx.create_drawable_render_target(width, height);
+            let visibility_b = ctx.create_drawable_render_target(width, height);
+            let allocation_error = [&coverage, &visibility_a, &visibility_b]
+                .iter()
+                .find_map(|target| ctx.render_target_error(target));
+            if let Some(error) = allocation_error {
                 self.visibility_mask = None;
+                self.visibility_mask_a = None;
+                self.visibility_mask_b = None;
                 self.visibility_mask_error = Some(error);
             } else {
-                self.visibility_mask = Some(mask);
+                self.visibility_mask = Some(coverage);
+                self.visibility_mask_a = Some(visibility_a);
+                self.visibility_mask_b = Some(visibility_b);
                 self.visibility_mask_error = None;
             }
         }
@@ -226,13 +247,13 @@ impl RenderSystem {
         Ok(LayerLightingBuffer::A)
     }
 
-    pub(crate) fn apply_point_light<C: BishopContext>(
+    pub(crate) fn apply_light<C: BishopContext>(
         &self,
         ctx: &mut C,
         contribution: RoomLightingContribution,
         source: LayerLightingBuffer,
         visibility_mask: Option<&BishopRenderTarget>,
-        params: PointLightPassParams,
+        params: LightPassParams,
     ) -> Result<LayerLightingBuffer, String> {
         let Some(targets) = self.contribution_targets.get(&contribution) else {
             return Err(format!("missing lighting targets for {contribution:?}"));
@@ -247,7 +268,12 @@ impl RenderSystem {
             }
             _ => unreachable!("lighting ping-pong buffers must differ"),
         };
-        ctx.apply_point_light_pass(source_target, destination_target, visibility_mask, params)?;
+        ctx.apply_light_pass(
+            source_target,
+            destination_target,
+            visibility_mask,
+            params,
+        )?;
         Ok(destination)
     }
 
@@ -255,29 +281,81 @@ impl RenderSystem {
         &self,
         ctx: &mut C,
         contribution: RoomLightingContribution,
-        params: PointLightPassParams,
-        draw_occluders: F,
+        occluders: &[RoutedOccluder],
+        geometry: LightPassGeometry,
+        pixel_grid_cull_padding: f32,
+        shadow_fade_strength: f32,
+        mut draw_occluder: F,
     ) -> Result<&BishopRenderTarget, String>
     where
         C: BishopContext,
-        F: FnOnce(&mut C) -> Result<(), String>,
+        F: FnMut(&mut C, &RoutedOccluder, LightPassGeometry) -> Result<Option<Rect>, String>,
     {
-        let Some(mask) = self.visibility_mask.as_ref() else {
+        let Some(coverage) = self.visibility_mask.as_ref() else {
             return Err(self
                 .visibility_mask_error
                 .clone()
                 .unwrap_or_else(|| "visibility mask target is unavailable".to_owned()));
         };
-        let Some(targets) = self.contribution_targets.get(&contribution) else {
-            return Err(format!("missing lighting targets for {contribution:?}"));
+        let Some(visibility_a) = self.visibility_mask_a.as_ref() else {
+            return Err(self
+                .visibility_mask_error
+                .clone()
+                .unwrap_or_else(|| "visibility mask target is unavailable".to_owned()));
         };
-        ctx.begin_render_to_target(mask);
-        ctx.clear_background(Color::TRANSPARENT);
-        let draw_result = draw_occluders(ctx);
+        let Some(visibility_b) = self.visibility_mask_b.as_ref() else {
+            return Err(self
+                .visibility_mask_error
+                .clone()
+                .unwrap_or_else(|| "visibility mask target is unavailable".to_owned()));
+        };
+        if !self.contribution_targets.contains_key(&contribution) {
+            return Err(format!("missing lighting targets for {contribution:?}"));
+        }
+
+        ctx.begin_render_to_target(visibility_a);
+        ctx.set_default_camera();
+        ctx.clear_background(Color::new(0.0, 0.0, 0.0, 1.0));
+        ctx.draw_rectangle(
+            0.0,
+            0.0,
+            visibility_a.width() as f32,
+            visibility_a.height() as f32,
+            Color::new(0.0, 0.0, 0.0, 1.0),
+        );
         ctx.end_render_to_target();
-        draw_result?;
-        ctx.apply_point_light_visibility_mask(mask, &targets.composite, params)?;
-        Ok(&targets.composite)
+        let mut current_is_a = true;
+
+        for occluder in occluders.iter().filter(|occluder| occluder.occlusion > 0.0) {
+            ctx.begin_render_to_target(coverage);
+            ctx.clear_background(Color::TRANSPARENT);
+            let bounds = draw_occluder(ctx, occluder, geometry);
+            ctx.end_render_to_target();
+            let Some(bounds) = bounds? else {
+                continue;
+            };
+            let (previous_visibility, destination) = if current_is_a {
+                (visibility_a, visibility_b)
+            } else {
+                (visibility_b, visibility_a)
+            };
+            ctx.apply_light_visibility_mask(
+                coverage,
+                previous_visibility,
+                destination,
+                LightVisibilityParams {
+                    geometry,
+                    occluder_bounds: Some(bounds),
+                    pixel_grid_cull_padding,
+                    shadow_fade_strength,
+                    occlusion: occluder.occlusion,
+                    self_shadow_receiver: occluder.self_shadow_receiver,
+                },
+            )?;
+            current_is_a = !current_is_a;
+        }
+
+        Ok(if current_is_a { visibility_a } else { visibility_b })
     }
 
     pub(crate) fn report_visibility_mask_failure(
@@ -291,7 +369,7 @@ impl RenderSystem {
             .insert((contribution, light))
         {
             crate::omni_warn!(
-                "point_light_visibility_mask_failed light={light:?} contribution={contribution:?}: {detail}; affected light skipped",
+                "light_visibility_mask_failed light={light:?} contribution={contribution:?}: {detail}; affected light skipped",
             );
         }
     }
@@ -306,13 +384,10 @@ impl RenderSystem {
         C: BishopContext,
         F: FnOnce(&mut C) -> bool,
     {
-        let Some(mask) = self
+        let mask = self
             .contribution_targets
             .get(&contribution)
-            .and_then(|targets| targets.emission_mask.as_ref())
-        else {
-            return None;
-        };
+            .and_then(|targets| targets.emission_mask.as_ref())?;
         ctx.begin_render_to_target(mask);
         ctx.clear_background(Color::TRANSPARENT);
         let drawn = draw_source(ctx);

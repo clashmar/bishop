@@ -1,8 +1,9 @@
 use std::cell::Cell;
 
 use crate::theme::{set_theme, Theme, THEME_TEST_LOCK};
-use bishop::material::BishopRenderTarget;
+use bishop::material::{BishopRenderTarget, LightVisibilityParams};
 use bishop::prelude::*;
+use bishop::types::Rect;
 use bishop::window::{DisplayMode, WindowMode};
 
 /// Captured text draw call for test assertions.
@@ -386,21 +387,22 @@ impl RenderOps for WidgetTestContext {
         Ok(())
     }
 
-    fn apply_point_light_visibility_mask(
+    fn apply_light_visibility_mask(
         &mut self,
         _occluders: &BishopRenderTarget,
+        _previous_visibility: &BishopRenderTarget,
         _destination: &BishopRenderTarget,
-        _params: PointLightPassParams,
+        _params: LightVisibilityParams,
     ) -> Result<(), String> {
         panic!("lighting passes are not used in widget tests")
     }
 
-    fn apply_point_light_pass(
+    fn apply_light_pass(
         &mut self,
         _source: &BishopRenderTarget,
         _destination: &BishopRenderTarget,
         _visibility_mask: Option<&BishopRenderTarget>,
-        _params: PointLightPassParams,
+        _params: LightPassParams,
     ) -> Result<(), String> {
         panic!("lighting passes are not used in widget tests")
     }

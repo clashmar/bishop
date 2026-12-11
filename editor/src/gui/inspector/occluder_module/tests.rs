@@ -3,9 +3,14 @@ use super::{
     reset_occluder_to_default,
     set_geometry_source_to_default,
     source_options,
+    visible_controls,
+    OccluderModule,
 };
 use bishop::prelude::{Vec2, vec2};
 use engine_core::ecs::{Collider, Occluder, Shape2D};
+use engine_core::ecs::inspector::module::InspectorModule;
+use engine_core::ecs::inspector::layout::InspectorBodyLayout;
+use crate::gui::field_layout::{BOTTOM_GUTTER, FIELD_GAP, TOP_PADDING};
 
 #[test]
 fn occluder_shape_label_matches_the_shared_aabb_shape_label() {
@@ -97,4 +102,30 @@ fn occluder_module_when_used_for_an_entity_then_excludes_tile_cell_source() {
 #[test]
 fn occluder_module_when_used_for_a_tile_then_only_offers_tile_cell_source() {
     assert_eq!(source_options(true), &[OccluderSource::TileCell]);
+}
+
+#[test]
+fn self_shadow_control_is_available_only_for_displayed_alpha_occluders() {
+    assert!(visible_controls(OccluderSource::DisplayedVisualAlpha, false).self_shadow);
+    assert!(!visible_controls(
+        OccluderSource::Geometry {
+            shape: Shape2D::default(),
+            offset: Vec2::ZERO,
+        },
+        false,
+    ).self_shadow);
+    assert!(!visible_controls(OccluderSource::TileCell, true).self_shadow);
+}
+
+#[test]
+fn occluder_inspector_reserves_rows_for_transmission_and_self_shadow_controls() {
+    let module = OccluderModule::default();
+    module.controls.set(visible_controls(OccluderSource::DisplayedVisualAlpha, false));
+    let expected_height = InspectorBodyLayout::new()
+        .top_padding(TOP_PADDING)
+        .rows(4, FIELD_GAP)
+        .bottom_gutter(BOTTOM_GUTTER)
+        .height();
+
+    assert_eq!(module.body_layout().height(), expected_height);
 }

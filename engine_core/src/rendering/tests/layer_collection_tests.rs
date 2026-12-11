@@ -3,7 +3,7 @@ use bishop::{vec2, Rect};
 use crate::animation::{ClipDef, ClipId};
 use crate::ecs::{
     Animation, CurrentFrame, Glow, Pivot, Player, PlayerProxy, PointLight,
-    PointLightLayerScope, Sprite, SpriteId, Transform,
+    LightingLayerScope, Sprite, SpriteId, Transform,
 };
 use crate::rendering::test_support::room_visibility_context;
 use crate::worlds::test_utils::make_room;
@@ -78,7 +78,10 @@ fn collect_interpolated_room_layer_maps_point_light_uses_interpolated_position_a
         })
         .with(PointLight {
             offset: vec2(3.0, -1.0),
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            settings: crate::ecs::LightSettings {
+                layer_scope: LightingLayerScope::AllVisibleLayers,
+                ..Default::default()
+            },
             ..Default::default()
         })
         .with_current_room_layer(room_id, RoomLayer::Back)
@@ -97,19 +100,22 @@ fn collect_interpolated_room_layer_maps_point_light_uses_interpolated_position_a
     let front_light_count = layer_maps
         .for_layer(RoomLayer::Front)
         .get(&2)
-        .map_or(0, |layer| layer.lighting.point_lights.len());
+        .map_or(0, |layer| layer.lighting.lights.len());
     let back_light = layer_maps
         .for_layer(RoomLayer::Back)
         .get(&2)
-        .and_then(|layer| layer.lighting.point_lights.first());
+        .and_then(|layer| layer.lighting.lights.first());
 
     assert_eq!(front_light_count, 0);
-    assert_eq!(back_light.map(|(entity, _, _)| *entity), Some(entity));
-    assert_eq!(back_light.map(|(_, _, position)| *position), Some(vec2(9.0, 5.0)));
-    assert_eq!(
-        back_light.map(|(_, light, _)| light.layer_scope),
-        Some(PointLightLayerScope::AllVisibleLayers)
-    );
+    let back_light = back_light.expect("point light should be collected on its owner layer");
+    assert_eq!(back_light.entity, entity);
+    match back_light.source {
+        crate::rendering::lighting::CollectedLightSource::Point { light, center } => {
+            assert_eq!(center, vec2(9.0, 5.0));
+            assert_eq!(light.settings.layer_scope, LightingLayerScope::AllVisibleLayers);
+        }
+        _ => panic!("collected source should remain a point light"),
+    }
 }
 
 #[test]
@@ -155,9 +161,9 @@ fn collect_interpolated_room_layer_maps_point_lights_are_sorted_by_entity_id() {
         .map(|layer| {
             layer
                 .lighting
-                .point_lights
+                .lights
                 .iter()
-                .map(|(entity, _, _)| *entity)
+                .map(|light| light.entity)
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();

@@ -147,11 +147,13 @@ impl WebEmissionRenderer {
         lighting_renderer.draw_custom_pass(
             source_mask,
             Some(illumination),
+            None,
             destination,
             self.program,
             "emission",
             &self.mask,
             Some(&self.illumination),
+            None,
             |gl, width, height| unsafe {
                 gl.uniform_2_f32(Some(&self.resolution), width as f32, height as f32);
                 gl.uniform_3_f32(Some(&self.color), params.color[0], params.color[1], params.color[2]);

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-renderer-proof = ["bishop/web-gl", "dep:serde", "dep:serde_json"]
+renderer-proof = ["bishop/web-gl", "bishop/lighting-profile", "dep:serde", "dep:serde_json"]
 demo-checkpoint = ["bishop/web-gl", "dep:game_lib", "dep:engine_core", "dep:ron", "dep:serde", "dep:pollster"]
 player = ["bishop/web-gl", "dep:game_lib", "dep:engine_core", "dep:ron", "dep:serde", "dep:pollster"]
 
