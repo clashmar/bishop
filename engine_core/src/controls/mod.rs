@@ -59,6 +59,10 @@ impl Controls {
         ctx.is_key_pressed(KeyCode::A) && modifier_not_pressed(ctx)
     }
 
+    pub fn b(ctx: &WgpuContext) -> bool {
+        ctx.is_key_pressed(KeyCode::B) && modifier_not_pressed(ctx)
+    }
+
     pub fn c(ctx: &WgpuContext) -> bool {
         ctx.is_key_pressed(KeyCode::C) && modifier_not_pressed(ctx)
     }
@@ -77,6 +81,10 @@ impl Controls {
 
     pub fn h(ctx: &WgpuContext) -> bool {
         ctx.is_key_pressed(KeyCode::H) && modifier_not_pressed(ctx)
+    }
+
+    pub fn i(ctx: &WgpuContext) -> bool {
+        ctx.is_key_pressed(KeyCode::I) && modifier_not_pressed(ctx)
     }
 
     pub fn m(ctx: &WgpuContext) -> bool {
@@ -117,6 +125,10 @@ impl Controls {
 
     pub fn w(ctx: &WgpuContext) -> bool {
         ctx.is_key_pressed(KeyCode::W) && modifier_not_pressed(ctx)
+    }
+
+    pub fn x(ctx: &WgpuContext) -> bool {
+        ctx.is_key_pressed(KeyCode::X) && modifier_not_pressed(ctx)
     }
 
     pub fn z(ctx: &WgpuContext) -> bool {

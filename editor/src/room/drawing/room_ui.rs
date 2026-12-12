@@ -14,11 +14,13 @@ use crate::gui::menu_bar::*;
 use crate::gui::mode_selector::*;
 use crate::gui::panel_text_color;
 use crate::room::room_editor::{RoomEditor, RoomEditorMode, RoomSceneSubMode, ROOM_SCENE_SUB_MODES};
+use crate::shared::input::canvas_blocked_by_global_ui;
 use crate::shared::scene_ui::inspector::{InspectorContext, InspectorHostAction};
-use crate::tilemap::tilemap_editor::TILEMAP_SUB_MODES;
+use crate::tilemap::tilemap_editor::{TileMapEditor, TilemapEditorMode, TilemapTool, TILEMAP_SUB_MODES};
 use crate::world::coord;
 
 const MODE_SELECTOR_PADDING: f32 = 8.0;
+
 
 #[derive(Clone, Copy)]
 struct MergedPlayButtonLayout {
@@ -177,13 +179,19 @@ impl RoomEditor {
             TILEMAP_SUB_MODES,
             &mut self.tilemap_sub_mode,
         );
-        self.sub_mode_rect = Some(sub_rect);
-
-        self.mode_selector.draw_tooltips(ctx);
-
         if sub_changed {
             self.set_tilemap_sub_mode(self.tilemap_sub_mode);
         }
+
+        let tool_rect = draw_tilemap_tool_selector(
+            ctx,
+            sub_rect,
+            self.tilemap_sub_mode,
+            &mut self.tilemap_editor,
+        );
+        self.sub_mode_rect = Some(rect_union(sub_rect, tool_rect));
+
+        self.mode_selector.draw_tooltips(ctx);
 
         for sub_mode in TILEMAP_SUB_MODES.iter() {
             if let Some(shortcut_fn) = sub_mode.shortcut() {
@@ -366,6 +374,57 @@ impl RoomEditor {
         }
         self.register_rect(rect);
     }
+}
+
+fn draw_tilemap_tool_selector(
+    ctx: &mut WgpuContext,
+    mode_rect: Rect,
+    mode: TilemapEditorMode,
+    tilemap_editor: &mut TileMapEditor,
+) -> Rect {
+    let tools = TilemapTool::available_in(mode);
+    let (relative_rect, _, _) = sub_mode_strip_layout(0.0, mode_rect.y, tools.len());
+    let right_start = mode_rect.x + mode_rect.w + layout::WIDGET_SPACING;
+    let left_start = mode_rect.x - layout::WIDGET_SPACING - relative_rect.w;
+    let strip_start = if right_start + relative_rect.w <= ctx.screen_width() - MODE_SELECTOR_PADDING {
+        right_start
+    } else if left_start >= MODE_SELECTOR_PADDING {
+        left_start
+    } else {
+        MODE_SELECTOR_PADDING
+    };
+    let anchor_x = strip_start - relative_rect.x;
+    draw_sub_mode_strip_background(ctx, anchor_x, mode_rect.y, tools.len());
+
+    let mut active_tool = tilemap_editor.active_tool();
+    let (tool_rect, changed) = draw_sub_mode_strip(
+        ctx,
+        anchor_x,
+        mode_rect.y,
+        tools,
+        &mut active_tool,
+    );
+    if changed {
+        tilemap_editor.select_tool(active_tool);
+    }
+
+    if !canvas_blocked_by_global_ui(ctx) {
+        for tool in tools.iter().copied() {
+            if tool.shortcut().is_some_and(|shortcut| shortcut(ctx)) {
+                tilemap_editor.select_tool(tool);
+            }
+        }
+    }
+
+    tool_rect
+}
+
+fn rect_union(first: Rect, second: Rect) -> Rect {
+    let left = first.x.min(second.x);
+    let top = first.y.min(second.y);
+    let right = (first.x + first.w).max(second.x + second.w);
+    let bottom = (first.y + first.h).max(second.y + second.h);
+    Rect::new(left, top, right - left, bottom - top)
 }
 
 fn draw_merged_play_button_label(

@@ -42,6 +42,9 @@
         Sprite((14)): (
             path: "assets/sprites/8x8brown.png",
         ),
+        Sprite((15)): (
+            path: "assets/sprites/tileset-one.png",
+        ),
         Script((1)): (
             path: "scripts/bullet.lua",
         ),

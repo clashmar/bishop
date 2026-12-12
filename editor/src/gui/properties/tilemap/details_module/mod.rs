@@ -1,5 +1,6 @@
 use super::TilemapPaneState;
-use crate::commands::tilemap::UpdateTileDefinitionCmd;
+use super::set_source_preview::{draw_tile_set_source_preview, TILE_SET_SOURCE_INFO_HEIGHT};
+use crate::commands::tilemap::UpdateTileSetCmd;
 use crate::editor_global::{push_command, push_toast};
 use crate::shared::scene_ui::inspector::InspectorContext;
 use bishop::prelude::*;
@@ -11,7 +12,6 @@ use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::ecs::inspector::module::InspectorModule;
 use engine_core::ecs::{Ecs, Entity, SpriteId, TilePlacement};
 use engine_core::game::GameCtxMut;
-use engine_core::storage::assets_folder;
 use engine_core::tiles::{
     TileDef, TileDefId, add_tile_definition_component_by_type_name,
     capture_tile_definition_components, remove_tile_definition_component_by_type_name,
@@ -22,12 +22,9 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 use widgets::constants::{colors, layout};
 use widgets::*;
 
-const TOP_LABEL_HEIGHT: f32 = 22.0;
-const ROW_GAP: f32 = layout::WIDGET_SPACING;
-const PREVIEW_SIZE: f32 = 40.0;
-const SPRITE_SECTION_HEIGHT: f32 = TOP_LABEL_HEIGHT + PREVIEW_SIZE + ROW_GAP * 2.0;
 const ACTIONS_HEIGHT: f32 = layout::DEFAULT_FIELD_HEIGHT;
 const ACTIONS_GAP: f32 = layout::WIDGET_SPACING;
+const ACTIONS_TOP_PADDING: f32 = 6.0;
 const EMPTY_HEIGHT: f32 = layout::DEFAULT_FIELD_HEIGHT;
 
 fn capture_expanded_module_rect(
@@ -53,7 +50,7 @@ impl Display for AddableComponent {
     }
 }
 
-struct TileDefinitionComponentEditor {
+struct TileEntryComponentEditor {
     modules: Vec<Box<dyn InspectorModule>>,
     temp_ecs: Ecs,
     temp_entity: Entity,
@@ -64,7 +61,7 @@ struct TileDefinitionComponentEditor {
     body_height: f32,
 }
 
-impl TileDefinitionComponentEditor {
+impl TileEntryComponentEditor {
     fn new() -> Self {
         let mut entries: Vec<&'static ModuleFactoryEntry> = MODULES
             .iter()
@@ -110,7 +107,12 @@ impl TileDefinitionComponentEditor {
 
         let before_frame = self.capture_temp_definition(tile_def.sprite_id);
         let addable = self.build_addable_components();
-        let add_rect = Rect::new(rect.x, rect.y, rect.w, ACTIONS_HEIGHT);
+        let add_rect = Rect::new(
+            rect.x,
+            rect.y + ACTIONS_TOP_PADDING,
+            rect.w,
+            ACTIONS_HEIGHT,
+        );
         if let Some(component) = Dropdown::new(
             self.add_component_dropdown_id,
             add_rect,
@@ -119,8 +121,6 @@ impl TileDefinitionComponentEditor {
             |component| component.to_string(),
         )
         .filterable()
-        .menu_style()
-        .button_text_color(colors::DEFAULT_TEXT_COLOR)
         .blocked(addable.is_empty())
         .show(ctx)
         {
@@ -128,11 +128,10 @@ impl TileDefinitionComponentEditor {
                 add_tile_definition_component_by_type_name(temp_ctx, entity, component.type_name);
             });
         }
-
         let mut any_module_editing = false;
         let mut expanded_module_rect = None;
         let mut pending_removals = Vec::new();
-        let mut y = rect.y + ACTIONS_HEIGHT + ACTIONS_GAP;
+        let mut y = add_rect.bottom() + ACTIONS_GAP;
 
         for module in &mut self.modules {
             if !module.visible(&self.temp_ecs, self.temp_entity) {
@@ -189,8 +188,15 @@ impl TileDefinitionComponentEditor {
         if !any_module_editing {
             if let Some(before) = self.pending_before.take() {
                 if before != after_frame {
-                    self.awaiting_apply = Some(after_frame.clone());
-                    push_command(Box::new(UpdateTileDefinitionCmd::new(tile_id, before, after_frame)));
+                    if let Some(set) = game_ctx.tile_registry.set_for_definition(tile_id).cloned() {
+                        self.awaiting_apply = Some(after_frame.clone());
+                        push_command(Box::new(UpdateTileSetCmd::new(
+                            set.id,
+                            set.name.clone(),
+                            set.name,
+                            vec![(tile_id, before, after_frame)],
+                        )));
+                    }
                 }
             }
         }
@@ -306,20 +312,18 @@ impl TileDefinitionComponentEditor {
     }
 }
 
-/// Tile-definition sprite and component details for the selected tile definition.
+/// Tile-entry source and component details for the selected entry.
 pub struct TilemapDetailsModule {
-    sprite_picker_id: WidgetId,
     has_selection: bool,
-    component_editor: TileDefinitionComponentEditor,
+    component_editor: TileEntryComponentEditor,
     expanded_module_rect: Option<Rect>,
 }
 
 impl TilemapDetailsModule {
     pub fn new() -> Self {
         Self {
-            sprite_picker_id: WidgetId::default(),
             has_selection: false,
-            component_editor: TileDefinitionComponentEditor::new(),
+            component_editor: TileEntryComponentEditor::new(),
             expanded_module_rect: None,
         }
     }
@@ -336,11 +340,6 @@ impl TilemapDetailsModule {
         self.expanded_module_rect.take()
     }
 
-    fn push_update_if_changed(tile_id: TileDefId, before: TileDef, after: TileDef) {
-        if before != after {
-            push_command(Box::new(UpdateTileDefinitionCmd::new(tile_id, before, after)));
-        }
-    }
 }
 
 impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
@@ -357,7 +356,7 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
             self.has_selection = false;
             self.component_editor.clear_selection();
             ctx.draw_text(
-                "Select a tile definition to edit",
+                "Select a tile entry to edit",
                 rect.x,
                 rect.y + 20.0,
                 layout::DEFAULT_FONT_SIZE_16,
@@ -370,7 +369,7 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
             self.has_selection = false;
             self.component_editor.clear_selection();
             ctx.draw_text(
-                "Selected tile definition no longer exists",
+                "Selected tile entry no longer exists",
                 rect.x,
                 rect.y + 20.0,
                 layout::DEFAULT_FONT_SIZE_16,
@@ -379,78 +378,37 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
             return;
         };
 
-        self.has_selection = true;
-
-        ctx.draw_text(
-            &format!("Editing Tile {}", tile_id.0),
-            rect.x,
-            rect.y + 18.0,
-            layout::DEFAULT_FONT_SIZE_16,
-            colors::DEFAULT_TEXT_COLOR,
-        );
-
-        let sprite_row_y = rect.y + TOP_LABEL_HEIGHT + ROW_GAP;
-        let sprite_button_rect = Rect::new(
-            rect.x,
-            sprite_row_y,
-            rect.w - PREVIEW_SIZE - ROW_GAP,
-            layout::DEFAULT_FIELD_HEIGHT,
-        );
-        if Button::new(sprite_button_rect, "Pick Sprite")
-            .interaction_id(self.sprite_picker_id)
-            .show_native_dialog(ctx)
-        {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("PNG images", &["png"])
-                .set_directory(assets_folder())
-                .pick_file()
-            {
-                let asset_registry = &mut *game_ctx.asset_registry;
-                let sprite_manager = &mut *game_ctx.sprite_manager;
-                let normalized_path = sprite_manager.normalize_path(path);
-                if let Some(sprite_id) =
-                    sprite_manager.get_or_load(asset_registry, ctx, &normalized_path)
-                {
-                    let mut after = before.clone();
-                    after.sprite_id = sprite_id;
-                    Self::push_update_if_changed(tile_id, before.clone(), after);
-                }
-            }
+        let Some(set) = game_ctx.tile_registry.set_for_definition(tile_id).cloned() else {
+            self.has_selection = false;
+            self.component_editor.clear_selection();
+            ctx.draw_text(
+                "Selected tile is not owned by a set",
+                rect.x,
+                rect.y + 20.0,
+                layout::DEFAULT_FONT_SIZE_16,
+                colors::DEFAULT_TEXT_COLOR,
+            );
+            return;
+        };
+        if !draw_tile_set_source_preview(ctx, rect, tile_id, &set) {
+            self.has_selection = false;
+            self.component_editor.clear_selection();
+            ctx.draw_text(
+                "Selected tile has no atlas region",
+                rect.x,
+                rect.y + 20.0,
+                layout::DEFAULT_FONT_SIZE_16,
+                colors::DEFAULT_TEXT_COLOR,
+            );
+            return;
         }
-
-        let preview_rect = Rect::new(
-            rect.x + rect.w - PREVIEW_SIZE,
-            sprite_row_y,
-            PREVIEW_SIZE,
-            PREVIEW_SIZE,
-        );
-        let texture = game_ctx
-            .sprite_manager
-            .get_texture_from_id(ctx, before.sprite_id);
-        ctx.draw_texture_ex(
-            texture,
-            preview_rect.x,
-            preview_rect.y,
-            Color::WHITE,
-            DrawTextureParams {
-                dest_size: Some(vec2(preview_rect.w, preview_rect.h)),
-                ..Default::default()
-            },
-        );
-        ctx.draw_rectangle_lines(
-            preview_rect.x,
-            preview_rect.y,
-            preview_rect.w,
-            preview_rect.h,
-            2.0,
-            Color::WHITE,
-        );
+        self.has_selection = true;
 
         let components_rect = Rect::new(
             rect.x,
-            rect.y + SPRITE_SECTION_HEIGHT,
+            rect.y + TILE_SET_SOURCE_INFO_HEIGHT,
             rect.w,
-            rect.h - SPRITE_SECTION_HEIGHT,
+            rect.h - TILE_SET_SOURCE_INFO_HEIGHT,
         );
         self.expanded_module_rect =
             self.component_editor
@@ -462,7 +420,9 @@ impl super::super::PropertyModule<TilemapPaneState> for TilemapDetailsModule {
             return InspectorBodyLayout::new().block(layout::DEFAULT_FIELD_HEIGHT);
         }
 
-        InspectorBodyLayout::new().block(SPRITE_SECTION_HEIGHT + self.component_editor.body_height())
+        InspectorBodyLayout::new()
+            .padding(4.0, 4.0)
+            .block(TILE_SET_SOURCE_INFO_HEIGHT + self.component_editor.body_height())
     }
 
     fn title(&self) -> &str {
@@ -488,5 +448,4 @@ fn make_temp_game_ctx<'a>(
 }
 
 #[cfg(test)]
-#[path = "details_module_tests.rs"]
 mod tests;

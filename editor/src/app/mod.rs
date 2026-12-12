@@ -371,6 +371,7 @@ impl Editor {
                             room_id,
                             ecs: game_ctx.ecs,
                             current_world,
+                            tile_registry: game_ctx.tile_registry,
                             asset_registry: game_ctx.asset_registry,
                             sprite_manager: game_ctx.sprite_manager,
                             active_prefab_stamp,

@@ -8,6 +8,7 @@ use std::thread::LocalKey;
 
 pub mod confirm;
 pub mod delete_prefab;
+pub mod delete_tile_set;
 pub mod delete_resource;
 pub mod dirty_prefab_exit;
 pub mod editor_settings;
