@@ -11,6 +11,24 @@
     ],
     input_actions: (
         actions: {
+            "pause": [
+                (
+                    source: Key(M),
+                ),
+                (
+                    source: GamepadButton(Start),
+                ),
+            ],
+            "back": [
+                (
+                    source: Key(Q),
+                ),
+            ],
+            "interact": [
+                (
+                    source: Key(I),
+                ),
+            ],
             "move_left": [
                 (
                     source: Key(Left),
@@ -21,27 +39,6 @@
                         direction: Negative,
                         threshold: 0.5,
                     ),
-                ),
-            ],
-            "back": [
-                (
-                    source: Key(Q),
-                ),
-            ],
-            "jump": [
-                (
-                    source: Key(Space),
-                ),
-                (
-                    source: GamepadButton(South),
-                ),
-            ],
-            "run": [
-                (
-                    source: Key(LeftShift),
-                ),
-                (
-                    source: GamepadButton(LeftTrigger),
                 ),
             ],
             "move_right": [
@@ -56,17 +53,20 @@
                     ),
                 ),
             ],
-            "pause": [
+            "run": [
                 (
-                    source: Key(M),
+                    source: Key(LeftShift),
                 ),
                 (
-                    source: GamepadButton(Start),
+                    source: GamepadButton(LeftTrigger),
                 ),
             ],
-            "interact": [
+            "jump": [
                 (
-                    source: Key(I),
+                    source: Key(Space),
+                ),
+                (
+                    source: GamepadButton(South),
                 ),
             ],
         },
