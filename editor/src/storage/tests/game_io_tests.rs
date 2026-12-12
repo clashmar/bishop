@@ -1,6 +1,6 @@
 use super::*;
 use engine_core::ecs::{
-    AudioSource, Cover, CoverMode, Occluder, OccluderSource, PointLightLayerScope, SpriteId,
+    AudioSource, Cover, CoverMode, LightingLayerScope, Occluder, OccluderSource, SpriteId,
 };
 use engine_core::tiles::{TileGrid, TileRegion};
 use engine_core::worlds::{
@@ -144,7 +144,9 @@ fn game_save_load_when_tile_registry_exists_then_loaded_registry_preserves_next_
     let tile_ids = set.tile_ids.clone();
     let occluder = Occluder {
         source: OccluderSource::TileCell,
-        layer_scope: PointLightLayerScope::AllVisibleLayers,
+        layer_scope: LightingLayerScope::AllVisibleLayers,
+        occlusion: 1.0,
+        self_shadow: false,
     };
     let expected_occluder = tile_definition_component_snapshot(occluder);
     game.tile_registry.replace(

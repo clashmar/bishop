@@ -12,6 +12,7 @@ function Entity:despawn() end
 -- Component getters
 ---@overload fun(self: Entity, component: "Active"): Active
 ---@overload fun(self: Entity, component: "Animation"): Animation
+---@overload fun(self: Entity, component: "AreaLight"): AreaLight
 ---@overload fun(self: Entity, component: "AudioSource"): AudioSource
 ---@overload fun(self: Entity, component: "Children"): Children
 ---@overload fun(self: Entity, component: "Collider"): Collider
@@ -27,6 +28,7 @@ function Entity:despawn() end
 ---@overload fun(self: Entity, component: "Kinematic"): Kinematic
 ---@overload fun(self: Entity, component: "LayerDoor"): LayerDoor
 ---@overload fun(self: Entity, component: "Name"): Name
+---@overload fun(self: Entity, component: "Occluder"): Occluder
 ---@overload fun(self: Entity, component: "Parent"): Parent
 ---@overload fun(self: Entity, component: "ParticleEmitter"): ParticleEmitter
 ---@overload fun(self: Entity, component: "PhysicsBody"): PhysicsBody
@@ -38,6 +40,7 @@ function Entity:despawn() end
 ---@overload fun(self: Entity, component: "Sensor"): Sensor
 ---@overload fun(self: Entity, component: "Solid"): Solid
 ---@overload fun(self: Entity, component: "SpeechBubble"): SpeechBubble
+---@overload fun(self: Entity, component: "SpotLight"): SpotLight
 ---@overload fun(self: Entity, component: "Sprite"): Sprite
 ---@overload fun(self: Entity, component: "SubPixel"): SubPixel
 ---@overload fun(self: Entity, component: "TilePlacement"): TilePlacement
@@ -63,6 +66,10 @@ function Entity:set_active(v) end
 ---@param self Entity
 ---@param v Animation
 function Entity:set_animation(v) end
+
+---@param self Entity
+---@param v AreaLight
+function Entity:set_area_light(v) end
 
 ---@param self Entity
 ---@param v AudioSource
@@ -125,6 +132,10 @@ function Entity:set_layer_door(v) end
 function Entity:set_name(v) end
 
 ---@param self Entity
+---@param v Occluder
+function Entity:set_occluder(v) end
+
+---@param self Entity
 ---@param v Parent
 function Entity:set_parent(v) end
 
@@ -167,6 +178,10 @@ function Entity:set_solid(v) end
 ---@param self Entity
 ---@param v SpeechBubble
 function Entity:set_speech_bubble(v) end
+
+---@param self Entity
+---@param v SpotLight
+function Entity:set_spot_light(v) end
 
 ---@param self Entity
 ---@param v Sprite

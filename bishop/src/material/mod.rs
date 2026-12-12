@@ -2,6 +2,8 @@
 
 mod render_ops;
 mod render_target;
+#[cfg(feature = "lighting-profile")]
+pub mod lighting_profile;
 #[cfg(feature = "wgpu")]
 mod shader;
 

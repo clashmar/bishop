@@ -10,10 +10,11 @@ fn main() {
             println!("cargo:rustc-link-arg=-sMAX_WEBGL_VERSION=2");
             println!("cargo:rustc-link-arg=-sFULL_ES3=1");
         }
-        if std::env::var_os("CARGO_FEATURE_DEMO_CHECKPOINT").is_some()
+        if std::env::var_os("CARGO_FEATURE_RENDERER_PROOF").is_some()
+            || std::env::var_os("CARGO_FEATURE_DEMO_CHECKPOINT").is_some()
             || std::env::var_os("CARGO_FEATURE_PLAYER").is_some()
         {
-            // Authored split-game RON hydration exceeds Emscripten's default 64 KiB stack
+            // Renderer proofs and authored split-game RON hydration exceed Emscripten's default 64 KiB stack
             println!("cargo:rustc-link-arg=-sSTACK_SIZE=262144");
         }
         if std::env::var_os("CARGO_FEATURE_PLAYABLE_FIXTURE").is_some()

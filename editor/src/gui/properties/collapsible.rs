@@ -39,6 +39,10 @@ impl<T, M: PropertyModule<T>> CollapsiblePropertyModule<T, M> {
 }
 
 impl<T, M: PropertyModule<T>> PropertyModule<T> for CollapsiblePropertyModule<T, M> {
+    fn set_input_blocked(&mut self, blocked: bool) {
+        self.inner.set_input_blocked(blocked);
+    }
+
     fn visible(&self, target: &T, game_ctx: &GameCtxMut) -> bool {
         self.inner.visible(target, game_ctx)
     }
@@ -146,6 +150,40 @@ mod tests {
             Some(Rect::new(rect.x, rect.y, rect.w, module.height()))
         );
         assert_eq!(module.expansion_reveal_rect(Some(true), rect), None);
+    }
+
+    struct BlockableModule {
+        blocked: bool,
+    }
+
+    impl PropertyModule<()> for BlockableModule {
+        fn set_input_blocked(&mut self, blocked: bool) {
+            self.blocked = blocked;
+        }
+
+        fn draw(
+            &mut self,
+            _ctx: &mut WgpuContext,
+            _rect: Rect,
+            _target: &mut (),
+            _game_ctx: &mut GameCtxMut,
+            _insp_ctx: &InspectorContext,
+        ) {
+        }
+
+        fn body_layout(&self) -> InspectorBodyLayout {
+            InspectorBodyLayout::new()
+        }
+    }
+
+    #[test]
+    fn collapsible_property_module_forwards_input_blocking() {
+        let module = BlockableModule { blocked: false };
+        let mut collapsible = CollapsiblePropertyModule::<(), _>::new(module);
+
+        collapsible.set_input_blocked(true);
+
+        assert!(collapsible.inner().blocked);
     }
 
     #[test]

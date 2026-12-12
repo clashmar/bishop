@@ -1,3 +1,4 @@
+pub(crate) mod directional_light_control;
 pub(crate) mod asset_import;
 pub(crate) mod field_layout;
 pub mod gui_constants;

@@ -246,7 +246,7 @@ fn dependency_closure(type_names: &[&str]) -> Vec<&'static str> {
 mod tests {
     use super::*;
     use crate::ecs::{
-        Name, Occluder, OccluderSource, PointLightLayerScope, SpriteId,
+        Name, Occluder, OccluderSource, LightingLayerScope, SpriteId,
     };
     use crate::game::Game;
     use crate::tiles::{TileDef, tile_definition_component_snapshot};
@@ -269,7 +269,7 @@ mod tests {
 
         assert!(game.ecs.get::<Occluder>(entity).is_some_and(|occluder| {
             occluder.source == OccluderSource::TileCell
-                && occluder.layer_scope == PointLightLayerScope::OwningLayer
+                && occluder.layer_scope == LightingLayerScope::OwningLayer
         }));
     }
 
@@ -278,7 +278,8 @@ mod tests {
         let mut game = Game::default();
         let occluder = Occluder {
             source: OccluderSource::TileCell,
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            layer_scope: LightingLayerScope::AllVisibleLayers,
+            ..Occluder::default()
         };
         let tile_id = game.tile_registry.insert(TileDef {
             sprite_id: SpriteId(1),

@@ -1,7 +1,7 @@
 use bishop::prelude::{Rect, Vec2};
 use crate::assets::SpriteManager;
 use crate::ecs::{
-    CurrentFrame, Ecs, Entity, Occluder, OccluderSource, Pivot, PointLightLayerScope, Shape2D,
+    CurrentFrame, Ecs, Entity, Occluder, OccluderSource, Pivot, LightingLayerScope, Shape2D,
     Sprite, SpriteId, TilePlacement,
 };
 use crate::rendering::helpers::{pivot_adjusted_position, resolve_visual_entity};
@@ -12,7 +12,9 @@ use crate::worlds::RoomLayer;
 pub(crate) struct CollectedOccluder {
     pub(crate) entity: Entity,
     pub(crate) owner_layer: RoomLayer,
-    pub(crate) scope: PointLightLayerScope,
+    pub(crate) scope: LightingLayerScope,
+    pub(crate) occlusion: f32,
+    pub(crate) self_shadow: bool,
     pub(crate) source: OccluderRenderSource,
 }
 
@@ -111,6 +113,8 @@ pub(crate) fn collect_occluder(
         entity,
         owner_layer,
         scope: occluder.layer_scope,
+        occlusion: occluder.occlusion,
+        self_shadow: occluder.self_shadow,
         source,
     })
 }
