@@ -147,10 +147,6 @@ impl TileStrokeState {
         self.layer
     }
 
-    pub(super) fn tool(&self) -> TilemapTool {
-        self.tool
-    }
-
     pub(super) fn preview_changes(&self) -> &[TilePlacementChange] {
         &self.changes
     }

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bishop::prelude::{
     AmbientPassParams, BishopContext, Camera2D, Color, PointLightPassParams, Rect, Vec2, Vec3,
@@ -367,7 +367,15 @@ fn draw_room_layer<C: BishopContext>(
     room_layer: RoomLayer,
     grid_size: f32,
 ) {
-    draw_room_tile_placements(ctx, ecs, room_layer, composition, tile_registry, sprite_manager);
+    draw_room_tile_placements(
+        ctx,
+        ecs,
+        room_layer,
+        composition,
+        tile_registry,
+        sprite_manager,
+        &HashSet::new(),
+    );
     draw_layer_items(
         ctx,
         ecs,

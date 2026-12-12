@@ -361,6 +361,31 @@
     }
 
     #[test]
+    fn erase_stroke_preview_includes_pending_removal_before_commit() {
+        let existing = TilePlacement::new(TileDefId(2), 4, 5);
+        let mut stroke = TileStrokeState::new(
+            RoomId(1),
+            RoomLayer::Front,
+            TilemapTool::Erase,
+            None,
+        )
+        .expect("erase stroke should begin without a brush");
+        stroke.sample((4, 5), |_| Some(existing));
+        let mut editor = TileMapEditor::new();
+        editor.active_stroke = Some(stroke);
+
+        let preview = editor.stroke_preview_changes(RoomId(1), RoomLayer::Front);
+
+        assert_eq!(preview.map(|changes| changes.len()), Some(1));
+        assert_eq!(
+            preview
+                .and_then(|changes| changes.first())
+                .map(|change| change.after),
+            Some(None)
+        );
+    }
+
+    #[test]
     fn stroke_exposes_pending_paint_cells_before_commit() {
         let mut stroke = TileStrokeState::new(
             RoomId(1),
@@ -384,6 +409,41 @@
                 Some(TilePlacement::new(TileDefId(6), 2, 2)),
             ]
         );
+    }
+
+    #[test]
+    fn erase_stroke_preview_survives_release_until_the_command_is_applied() {
+        let _ctx = setup_editor("tilemap_erase_stroke_release_preview");
+        let room_id = with_editor(|editor| {
+            let world_id = editor.game.current_world_id.expect("world should exist");
+            let room_id = editor
+                .game
+                .current_world()
+                .rooms()
+                .first()
+                .expect("room should exist")
+                .id;
+            editor.mode = EditorMode::Room(room_id);
+            editor.cur_world_id = Some(world_id);
+            editor.cur_room_id = Some(room_id);
+            room_id
+        });
+        let existing = TilePlacement::new(TileDefId(7), 2, 3);
+        let mut stroke = TileStrokeState::new(
+            room_id,
+            RoomLayer::Front,
+            TilemapTool::Erase,
+            None,
+        )
+        .expect("erase stroke should begin without a brush");
+        stroke.sample((2, 3), |_| Some(existing));
+        let mut editor = TileMapEditor::new();
+        editor.active_stroke = Some(stroke);
+
+        editor.finish_tile_stroke();
+
+        let preview = editor.stroke_preview_changes(room_id, RoomLayer::Front);
+        assert!(preview.is_some_and(|changes| changes[0].after.is_none()));
     }
 
     #[test]

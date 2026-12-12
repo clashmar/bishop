@@ -247,6 +247,10 @@ impl TileMapEditor {
         ctx.set_camera(camera);
         variant.draw_background(ctx, room_position, room_size, grid_size);
         for layer in visible_layers.ordered_layers {
+            let stroke_preview = self.stroke_preview_changes(room_id, layer);
+            let excluded_cells = stroke_preview
+                .map(|changes| changes.iter().map(|change| change.cell).collect())
+                .unwrap_or_default();
             draw_room_tile_placements(
                 ctx,
                 ecs,
@@ -254,24 +258,8 @@ impl TileMapEditor {
                 &composition,
                 tile_registry,
                 sprite_manager,
+                &excluded_cells,
             );
-            let stroke_preview = self
-                .active_stroke
-                .as_ref()
-                .filter(|stroke| {
-                    stroke.layer() == layer && stroke.tool() == TilemapTool::Paint
-                })
-                .map(|stroke| stroke.preview_changes())
-                .or_else(|| {
-                    self.released_stroke_preview
-                        .as_ref()
-                        .filter(|preview| {
-                            self.mode == TilemapEditorMode::Tiles
-                                && preview.room_id == room_id
-                                && preview.layer == layer
-                        })
-                        .map(|preview| preview.changes.as_slice())
-                });
             if let Some(changes) = stroke_preview {
                 Self::draw_stroke_preview(
                     ctx,
@@ -338,6 +326,27 @@ impl TileMapEditor {
         self.resize_handles.clear();
         self.adjacent_exits.clear();
         self.sub_mode_rect = None;
+    }
+
+    fn stroke_preview_changes(
+        &self,
+        room_id: RoomId,
+        layer: RoomLayer,
+    ) -> Option<&[TilePlacementChange]> {
+        self.active_stroke
+            .as_ref()
+            .filter(|stroke| stroke.room_id() == room_id && stroke.layer() == layer)
+            .map(TileStrokeState::preview_changes)
+            .or_else(|| {
+                self.released_stroke_preview
+                    .as_ref()
+                    .filter(|preview| {
+                        self.mode == TilemapEditorMode::Tiles
+                            && preview.room_id == room_id
+                            && preview.layer == layer
+                    })
+                    .map(|preview| preview.changes.as_slice())
+            })
     }
 
     fn draw_stroke_preview(
@@ -550,16 +559,13 @@ impl TileMapEditor {
         let Some(stroke) = self.active_stroke.take() else {
             return;
         };
-        let is_paint = stroke.tool() == TilemapTool::Paint;
         let (room_id, layer, changes) = stroke.finish();
         if !changes.is_empty() {
-            if is_paint {
-                self.released_stroke_preview = Some(ReleasedTileStrokePreview {
-                    room_id,
-                    layer,
-                    changes: changes.clone(),
-                });
-            }
+            self.released_stroke_preview = Some(ReleasedTileStrokePreview {
+                room_id,
+                layer,
+                changes: changes.clone(),
+            });
             push_command(Box::new(SetTilePlacementsCmd::new(room_id, layer, changes)));
         }
     }

@@ -6,6 +6,7 @@ use crate::worlds::RoomLayer;
 use bishop::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_with::{FromInto, serde_as};
+use std::collections::HashSet;
 
 #[serde_as]
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -44,6 +45,7 @@ pub fn draw_room_tile_placements<C: BishopContext>(
     composition: &RoomCompositionContext,
     tile_registry: &TileRegistry,
     sprite_manager: &mut SpriteManager,
+    excluded_cells: &HashSet<(usize, usize)>,
 ) {
     let room_id = composition.room_id;
     let room_position = composition.room_position;
@@ -53,6 +55,9 @@ pub fn draw_room_tile_placements<C: BishopContext>(
         let Some(tile) = ecs.get::<TilePlacement>(entity) else {
             continue;
         };
+        if !should_draw_tile_placement(tile, excluded_cells) {
+            continue;
+        }
         let Some((sprite_id, source)) = resolve_tile_atlas_source(tile_registry, tile.definition) else {
             continue;
         };
@@ -106,6 +111,13 @@ pub fn draw_room_tile_placements<C: BishopContext>(
             },
         );
     }
+}
+
+fn should_draw_tile_placement(
+    placement: &TilePlacement,
+    excluded_cells: &HashSet<(usize, usize)>,
+) -> bool {
+    !excluded_cells.contains(&(placement.grid_x, placement.grid_y))
 }
 
 #[cfg(test)]
@@ -190,6 +202,18 @@ mod tests {
 
         assert_eq!(variant.background, Color::MAGENTA);
         assert_eq!(variant.tilemap.background, Color::GREEN);
+    }
+
+    #[test]
+    fn tile_placement_when_preview_excludes_its_cell_then_is_not_drawn() {
+        let placement = TilePlacement::new(TileDefId(1), 2, 3);
+        let excluded_cells = HashSet::from([(2, 3)]);
+
+        assert!(!should_draw_tile_placement(&placement, &excluded_cells));
+        assert!(should_draw_tile_placement(
+            &TilePlacement::new(TileDefId(1), 3, 3),
+            &excluded_cells
+        ));
     }
 
     #[test]
