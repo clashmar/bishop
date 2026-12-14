@@ -9,6 +9,7 @@ use engine_core::animation::controller::{
     TransitionSource,
 };
 use engine_core::ecs::component_registry::COMPONENTS;
+use engine_core::ecs::reflect_field::{ConditionFieldDescriptor, ConditionFieldType};
 use widgets::constants::{colors, layout};
 use widgets::{Button, Dropdown, Widget, WidgetId};
 
@@ -21,8 +22,12 @@ pub(crate) fn editor_height(
     controller: &AnimationController,
     transition: &AnimationTransition,
 ) -> f32 {
-    let condition_rows = transition.conditions.len() as f32
-        * (ROW_HEIGHT * 5.0 + ROW_GAP * 5.0);
+    let condition_rows = transition
+        .conditions
+        .iter()
+        .map(condition_row_count)
+        .sum::<f32>()
+        * (ROW_HEIGHT + ROW_GAP);
     let action_rows = if source_allows_clip_finished(controller, transition.source) {
         2.0
     } else {
@@ -124,72 +129,71 @@ pub(crate) fn draw(
                 }
                 y += ROW_HEIGHT + ROW_GAP;
 
-                let registry = COMPONENTS
-                    .iter()
-                    .find(|registry| registry.type_name == component_type);
-                let fields = registry
-                    .and_then(|registry| registry.condition_fields)
-                    .map(|schema| schema())
-                    .unwrap_or_default();
-                let field_labels = fields
-                    .iter()
-                    .map(|field| field.name.to_owned())
-                    .collect::<Vec<_>>();
-                draw_label(ctx, "Field", rect.x, y);
-                let field_label = if field_labels.iter().any(|field| field == field_name) {
-                    field_name.clone()
-                } else {
-                    format!("{field_name} (unsupported)")
-                };
-                if let Some(selected) = Dropdown::new(
-                    widget_id(condition_seed, 1),
-                    control_rect(rect, y),
-                    &field_label,
-                    &field_labels,
-                    Clone::clone,
-                )
-                .suppressed(blocked)
-                .show(ctx)
-                {
-                    if let Some(field) = fields.iter().find(|field| field.name == selected) {
-                        let mut conditions = transition.conditions.clone();
-                        conditions[index] = TransitionCondition::ComponentField {
-                            component_type: component_type.clone(),
-                            field_name: selected,
-                            operator: condition_operand_editor::default_operator(field.value_type),
-                            value: condition_operand_editor::default_value(field.value_type),
-                        };
-                        return Some(ControllerPropertyEdit::TransitionConditions {
-                            transition_id: transition.id,
-                            value: conditions,
-                        });
-                    }
-                }
-                y += ROW_HEIGHT + ROW_GAP;
-
-                let field_type = fields
-                    .iter()
-                    .find(|field| field.name == field_name)
-                    .map(|field| field.value_type);
-                if let Some(field_type) = field_type {
-                    draw_label(ctx, "Operator", rect.x, y);
-                    if let Some(edit) = condition_operand_editor::draw_operator(
-                        ctx,
-                        ConditionOperandContext {
-                            rect,
-                            y,
-                            transition,
-                            condition_index: index,
-                            condition_seed,
-                            blocked,
-                        },
-                        *operator,
-                        field_type,
-                    ) {
-                        return Some(edit);
+                let fields = condition_fields(component_type);
+                let selected_field = fields.iter().find(|field| field.name == field_name);
+                if should_show_field_selector(fields, field_name) {
+                    let field_labels = fields
+                        .iter()
+                        .map(|field| field.name.to_owned())
+                        .collect::<Vec<_>>();
+                    draw_label(ctx, "Field", rect.x, y);
+                    let field_label = if selected_field.is_some() {
+                        field_name.clone()
+                    } else {
+                        format!("{field_name} (unsupported)")
+                    };
+                    if let Some(selected) = Dropdown::new(
+                        widget_id(condition_seed, 1),
+                        control_rect(rect, y),
+                        &field_label,
+                        &field_labels,
+                        Clone::clone,
+                    )
+                    .suppressed(blocked)
+                    .show(ctx)
+                    {
+                        if let Some(field) = fields.iter().find(|field| field.name == selected) {
+                            let mut conditions = transition.conditions.clone();
+                            conditions[index] = TransitionCondition::ComponentField {
+                                component_type: component_type.clone(),
+                                field_name: selected,
+                                operator: condition_operand_editor::default_operator(
+                                    field.value_type,
+                                ),
+                                value: condition_operand_editor::default_value(field.value_type),
+                            };
+                            return Some(ControllerPropertyEdit::TransitionConditions {
+                                transition_id: transition.id,
+                                value: conditions,
+                            });
+                        }
                     }
                     y += ROW_HEIGHT + ROW_GAP;
-                    draw_label(ctx, "Value", rect.x, y);
+                }
+
+                let field_type = selected_field.map(|field| field.value_type);
+                if let Some(field_type) = field_type {
+                    let is_boolean = field_type == ConditionFieldType::Bool;
+                    if !is_boolean {
+                        draw_label(ctx, "Operator", rect.x, y);
+                        if let Some(edit) = condition_operand_editor::draw_operator(
+                            ctx,
+                            ConditionOperandContext {
+                                rect,
+                                y,
+                                transition,
+                                condition_index: index,
+                                condition_seed,
+                                blocked,
+                            },
+                            *operator,
+                            field_type,
+                        ) {
+                            return Some(edit);
+                        }
+                        y += ROW_HEIGHT + ROW_GAP;
+                    }
+                    draw_label(ctx, if is_boolean { "Is" } else { "Value" }, rect.x, y);
                     if let Some(edit) = condition_operand_editor::draw_value(
                         ctx,
                         ConditionOperandContext {
@@ -297,6 +301,44 @@ fn default_component_condition() -> Option<TransitionCondition> {
         operator: condition_operand_editor::default_operator(field.value_type),
         value: condition_operand_editor::default_value(field.value_type),
     })
+}
+
+fn condition_fields(component_type: &str) -> &'static [ConditionFieldDescriptor] {
+    COMPONENTS
+        .iter()
+        .find(|registry| registry.type_name == component_type)
+        .and_then(|registry| registry.condition_fields)
+        .map(|schema| schema())
+        .unwrap_or(&[])
+}
+
+fn should_show_field_selector(fields: &[ConditionFieldDescriptor], field_name: &str) -> bool {
+    fields.len() != 1 || !fields.iter().any(|field| field.name == field_name)
+}
+
+fn condition_row_count(condition: &TransitionCondition) -> f32 {
+    match condition {
+        TransitionCondition::ClipFinished => 2.0,
+        TransitionCondition::ComponentField {
+            component_type,
+            field_name,
+            ..
+        } => {
+            let fields = condition_fields(component_type);
+            let selected_field = fields.iter().find(|field| field.name == field_name);
+            let selector_rows = if should_show_field_selector(fields, field_name) {
+                1.0
+            } else {
+                0.0
+            };
+            let operand_rows = match selected_field.map(|field| field.value_type) {
+                Some(ConditionFieldType::Bool) => 1.0,
+                Some(_) => 2.0,
+                None => 1.0,
+            };
+            2.0 + selector_rows + operand_rows
+        }
+    }
 }
 
 fn centered_action_rect(rect: Rect, y: f32) -> Rect {

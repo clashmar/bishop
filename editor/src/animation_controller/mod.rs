@@ -15,10 +15,11 @@ pub(crate) mod inspector;
 #[cfg(test)]
 mod tests;
 
+use self::geometry::fit_camera_to_controller;
 use self::interaction::GraphInteraction;
 use crate::app::{Editor, EditorMode, SubEditor};
 use crate::canvas::grid_shader::GridRenderer;
-use crate::commands::animation_controller::graph_operations::apply_graph_edit;
+use crate::commands::animation_controller::graph_operations::{GraphEdit, apply_graph_edit};
 use crate::commands::animation_controller::EditAnimationControllerCmd;
 use crate::editor_global::{push_command, push_toast};
 use crate::game::GameEditorSubmode;
@@ -27,9 +28,9 @@ use crate::gui::inspector::shell::Inspector;
 use crate::gui::menu_bar::draw_top_panel_full;
 use crate::shared::input::canvas_blocked_by_global_ui;
 use crate::shared::scene_ui::inspector::InspectorContext;
-use bishop::prelude::{Camera2D, Rect, WgpuContext};
+use bishop::prelude::{Camera2D, Rect, Vec2, WgpuContext};
 use bishop::Input;
-use engine_core::animation::controller::AnimationControllerId;
+use engine_core::animation::controller::{AnimationControllerId, ControllerNodePosition};
 use engine_core::assets::AssetKey;
 use engine_core::game::Game;
 use engine_core::logging::omni_error;
@@ -48,6 +49,7 @@ pub(crate) struct AnimationControllerEditor {
     interaction: GraphInteraction,
     inspector: Inspector,
     validation_issues: Vec<engine_core::animation::controller::AnimationControllerValidationIssue>,
+    pending_add_state: bool,
 }
 
 impl AnimationControllerEditor {
@@ -64,6 +66,7 @@ impl AnimationControllerEditor {
             interaction: GraphInteraction::default(),
             inspector: Inspector::new(),
             validation_issues: Vec::new(),
+            pending_add_state: false,
         }
     }
 
@@ -78,12 +81,14 @@ impl AnimationControllerEditor {
         self.return_camera = Some(return_camera);
         self.interaction.open_document();
         self.validation_issues.clear();
+        self.pending_add_state = false;
     }
 
     fn leave(&mut self) -> Option<(EditorMode, Camera2D)> {
         self.document = None;
         self.interaction.close_document();
         self.validation_issues.clear();
+        self.pending_add_state = false;
         Some((self.return_mode.take()?, self.return_camera.take()?))
     }
 
@@ -98,10 +103,26 @@ impl AnimationControllerEditor {
         };
         self.interaction.clear_position_preview();
         let controller_id = document.controller_id();
-        let Some(edit) = self
-            .interaction
-            .update(ctx, camera, document.controller(), ui_blocked)
-        else {
+        let add_state_requested = std::mem::take(&mut self.pending_add_state);
+        let edit = if add_state_requested {
+            let controller = document.controller();
+            let rightmost_x = controller
+                .states
+                .iter()
+                .map(|state| state.position.x)
+                .chain(std::iter::once(controller.any_state_position.x))
+                .fold(camera.target.x, f32::max);
+            Some(GraphEdit::AddState {
+                position: ControllerNodePosition {
+                    x: rightmost_x + 256.0,
+                    y: camera.target.y,
+                },
+            })
+        } else {
+            self.interaction
+                .update(ctx, camera, document.controller(), ui_blocked)
+        };
+        let Some(edit) = edit else {
             return;
         };
         let Some(document) = self.document.as_ref() else {
@@ -115,6 +136,13 @@ impl AnimationControllerEditor {
                     result.created_state_id,
                     result.created_transition_id,
                 );
+                if add_state_requested {
+                    fit_camera_to_controller(
+                        camera,
+                        &result.controller,
+                        Vec2::new(ctx.screen_width(), ctx.screen_height()),
+                    );
+                }
                 push_command(Box::new(EditAnimationControllerCmd::new(
                     controller_id,
                     controller_before,
@@ -192,6 +220,7 @@ impl AnimationControllerEditor {
         );
         self.inspector
             .draw_active_pane(ctx, &mut game_ctx, &inspector_context);
+        self.pending_add_state |= self.inspector.animation_controller.take_add_state_request();
     }
 }
 

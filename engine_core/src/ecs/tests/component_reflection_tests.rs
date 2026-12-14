@@ -196,7 +196,7 @@ fn grounded_condition_reads_reflected_runtime_field() {
         panic!("Grounded schema should register");
     };
     let descriptors = schema();
-    assert_eq!(descriptors[0].name, "Grounded");
+    assert_eq!(descriptors[0].name, "grounded");
     let field_name = descriptors[0].name;
     assert_eq!(
         read_field(&ecs, entity, field_name),
@@ -224,7 +224,7 @@ fn manual_reflection_components_register_supported_condition_fields() {
         panic!("Active schema should register");
     };
     let active_fields = active_schema();
-    assert_eq!(active_fields[0].name, "value");
+    assert_eq!(active_fields[0].name, "active");
     let active_field_name = active_fields[0].name;
     let Some(active_reader) = active.condition_field else {
         panic!("Active reader should register");

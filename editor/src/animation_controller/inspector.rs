@@ -9,6 +9,7 @@ use crate::gui::field_layout::INSPECTOR_CONTENT_INSET;
 use crate::gui::gui_constants;
 use crate::gui::properties::collapsible::CollapsiblePropertyModule;
 use crate::gui::properties::PropertyModule;
+use crate::gui::widgets::menu_widgets::menu_button;
 use crate::shared::scene_ui::inspector::{InspectorContent, InspectorContext, InspectorOutput};
 use bishop::prelude::{Rect, WgpuContext};
 use bishop::Text;
@@ -29,6 +30,8 @@ pub struct AnimationControllerProperties {
     selected_transition: Option<AnimationTransitionId>,
     issues: Vec<AnimationControllerValidationIssue>,
     message_heights: Vec<f32>,
+    add_state_requested: bool,
+    add_state_button_rect: Option<Rect>,
     details: CollapsiblePropertyModule<(), ControllerDetailsModule>,
 }
 
@@ -42,6 +45,8 @@ impl AnimationControllerProperties {
             selected_transition: None,
             issues: Vec::new(),
             message_heights: Vec::new(),
+            add_state_requested: false,
+            add_state_button_rect: None,
             details: CollapsiblePropertyModule::new(ControllerDetailsModule::new()),
         }
     }
@@ -75,6 +80,10 @@ impl AnimationControllerProperties {
         self.selected_state.is_some() || self.selected_transition.is_some()
     }
 
+    pub(crate) fn take_add_state_request(&mut self) -> bool {
+        std::mem::take(&mut self.add_state_requested)
+    }
+
     fn visible_issues(&self) -> Vec<AnimationControllerValidationIssue> {
         if self.selected_state.is_none() && self.selected_transition.is_none() {
             return Vec::new();
@@ -98,6 +107,42 @@ impl Default for AnimationControllerProperties {
 impl InspectorContent for AnimationControllerProperties {
     fn header_height(&self) -> f32 {
         gui_constants::inspector::HEADER_HEIGHT
+    }
+
+    fn draw_header(
+        &mut self,
+        ctx: &mut WgpuContext,
+        rect: Rect,
+        blocked: bool,
+        _game_ctx: &mut GameCtxMut,
+        _insp_ctx: &InspectorContext,
+    ) -> InspectorOutput {
+        self.add_state_button_rect = None;
+        self.add_state_requested = false;
+        if self.controller_id.is_none() {
+            return InspectorOutput::default();
+        }
+
+        let label = "+State";
+        let width = ctx.measure_text(label, layout::HEADER_FONT_SIZE_20).width
+            + layout::WIDGET_PADDING * 2.0;
+        let button_rect = Rect::new(
+            rect.x + rect.w - width - gui_constants::INSET,
+            rect.y + gui_constants::inspector::HEADER_BUTTON_Y,
+            width,
+            gui_constants::BTN_HEIGHT,
+        );
+        self.add_state_button_rect = Some(button_rect);
+        self.add_state_requested = menu_button(ctx, button_rect, label, false, blocked);
+        InspectorOutput::default()
+    }
+
+    fn interactive_rects(&self) -> Vec<Rect> {
+        self.add_state_button_rect.into_iter().collect()
+    }
+
+    fn clear_interactive_rects(&mut self) {
+        self.add_state_button_rect = None;
     }
 
     fn has_collapsible_modules(&self) -> bool {

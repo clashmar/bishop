@@ -1,0 +1,1 @@
+(entry_state:(0),any_state_position:(x:-342.9586,y:-43.203613),states:[(id:(0),name:"Idle",clip:Idle,playback:Loop,position:(x:-34.102066,y:-109.821785))],transitions:[(id:(0),source:Any,target:(0),conditions:[],reenter:false)])

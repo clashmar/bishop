@@ -58,10 +58,11 @@ pub(crate) fn draw_value(
     field_type: ConditionFieldType,
 ) -> Option<ControllerPropertyEdit> {
     let value_rect = control_rect(context.rect, context.y);
-    let edit_value = match field_type {
+    let (operator, edit_value) = match field_type {
         ConditionFieldType::Bool => {
             let options = [false, true];
             let current_bool = match current {
+                ConditionValue::Bool(value) if operator == ComparisonOperator::NotEq => !*value,
                 ConditionValue::Bool(value) => *value,
                 _ => false,
             };
@@ -74,7 +75,7 @@ pub(crate) fn draw_value(
             )
             .suppressed(context.blocked)
             .show(ctx)
-            .map(ConditionValue::Bool)
+            .map(|value| (ComparisonOperator::Eq, ConditionValue::Bool(value)))
         }
         ConditionFieldType::I32 => {
             let current_int = match current {
@@ -88,7 +89,8 @@ pub(crate) fn draw_value(
             )
             .blocked(context.blocked)
             .show(ctx);
-            matches!(commit, InputCommit::Committed).then_some(ConditionValue::I32(value))
+            matches!(commit, InputCommit::Committed)
+                .then_some((operator, ConditionValue::I32(value)))
         }
         ConditionFieldType::F32 => {
             let current_float = match current {
@@ -102,7 +104,8 @@ pub(crate) fn draw_value(
             )
             .blocked(context.blocked)
             .show(ctx);
-            matches!(commit, InputCommit::Committed).then_some(ConditionValue::F32(value))
+            matches!(commit, InputCommit::Committed)
+                .then_some((operator, ConditionValue::F32(value)))
         }
         ConditionFieldType::String => {
             let current_string = match current {
@@ -117,7 +120,7 @@ pub(crate) fn draw_value(
             .blocked(context.blocked)
             .show(ctx);
             matches!(commit, InputCommit::Committed)
-                .then_some(ConditionValue::String(value))
+                .then_some((operator, ConditionValue::String(value)))
         }
         ConditionFieldType::Enum {
             serialized_variants,
@@ -140,7 +143,7 @@ pub(crate) fn draw_value(
             )
             .suppressed(context.blocked)
             .show(ctx)
-            .map(ConditionValue::EnumVariant)
+            .map(|value| (operator, ConditionValue::EnumVariant(value)))
         }
     }?;
 

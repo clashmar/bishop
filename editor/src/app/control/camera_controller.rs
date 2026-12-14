@@ -5,7 +5,7 @@ use engine_core::worlds::*;
 pub const ZOOM_STEP_PERCENT: f32 = 0.5;
 pub const PIXEL_ZOOM_PERCENT_PER_DELTA: f32 = 0.01;
 pub const MAX_PIXEL_ZOOM_PERCENT: f32 = 0.2;
-pub const MIN_ZOOM: f32 = 0.00001;
+pub const MIN_ZOOM: f32 = 0.001;
 pub const MAX_ZOOM: f32 = 0.2;
 
 pub struct EditorCameraController;
@@ -117,8 +117,12 @@ impl EditorCameraController {
         let resolved_scalar = if snap_to_integer_scale {
             // Snap to integer pixel scale based on the smaller dimension
             // scale = screen_size * zoom / 2.0, so zoom = 2.0 * scale / screen_size
-            let current_scale = (win_h * scalar_zoom / 2.0).round().max(1.0);
-            2.0 * current_scale / win_h
+            let current_scale = win_h * scalar_zoom / 2.0;
+            if current_scale >= 1.0 {
+                2.0 * current_scale.round() / win_h
+            } else {
+                scalar_zoom
+            }
         } else {
             scalar_zoom
         };
@@ -194,5 +198,20 @@ impl EditorCameraController {
         };
         EditorCameraController::apply_aspect(ctx, &mut temp, scalar);
         temp.zoom
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EditorCameraController;
+
+    #[test]
+    fn zoom_below_one_pixel_scale_is_not_snapped_back_to_one_pixel() {
+        let height = 600.0;
+        let scalar_zoom = 1.0 / height;
+
+        let zoom = EditorCameraController::zoom_for_scalar(800.0, height, scalar_zoom, true);
+
+        assert!((zoom.y - scalar_zoom).abs() < f32::EPSILON);
     }
 }
