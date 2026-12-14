@@ -110,7 +110,6 @@ fn animation_controller_workspace_resource_open_returns_registered_controller_tr
         any_state_position: ControllerNodePosition::default(),
         states: vec![AnimationState {
             id: AnimationStateId(1),
-            name: "Idle".to_owned(),
             clip: ClipId::Idle,
             playback: ControllerPlayback::Loop,
             position: ControllerNodePosition::default(),

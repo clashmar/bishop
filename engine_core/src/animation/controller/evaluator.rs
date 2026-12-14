@@ -53,7 +53,7 @@ pub fn evaluate_controller(
                 if !animation.enter_controller_state(&entry_state.clip, runtime) {
                     animation.controller_diagnostic = Some(controller.diagnostic(format!(
                         "entry state '{}' references an unavailable animation clip",
-                        entry_state.name
+                        entry_state.clip
                     )));
                     return;
                 }
@@ -97,7 +97,7 @@ pub fn evaluate_controller(
         {
             animation.controller_diagnostic = Some(controller.diagnostic(format!(
                 "active state '{}' references an unavailable animation clip",
-                active_state.name
+                active_state.clip
             )));
         }
         return;
@@ -244,7 +244,7 @@ fn enter_target_state(
     if !animation.enter_controller_state(&state.clip, runtime) {
         animation.controller_diagnostic = Some(controller.diagnostic(format!(
             "state '{}' references an unavailable animation clip",
-            state.name
+            state.clip
         )));
     }
 }

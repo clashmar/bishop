@@ -143,7 +143,12 @@ impl<T: InspectorModule> CollapsibleComponentModule<T> {
     }
 
     fn collapse_button_rect(rect: Rect) -> Rect {
-        Rect::new(rect.x + 4.0, rect.y + 4.0, 16.0, 16.0)
+        Rect::new(
+            rect.x + layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET,
+            rect.y + layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET,
+            16.0,
+            16.0,
+        )
     }
 }
 
@@ -191,10 +196,14 @@ impl<T: InspectorModule> InspectorModule for CollapsibleComponentModule<T> {
         if self.expanded {
             // Give the inner module a little padding inside the panel
             let body_rect = Rect::new(
-                rect.x + 4.0,
-                rect.y + CollapsibleHeader::HEADER_HEIGHT + 4.0,
-                rect.w - 8.0,
-                rect.h - CollapsibleHeader::HEADER_HEIGHT - 8.0,
+                rect.x + layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET,
+                rect.y
+                    + CollapsibleHeader::HEADER_HEIGHT
+                    + layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET,
+                rect.w - layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET * 2.0,
+                rect.h
+                    - CollapsibleHeader::HEADER_HEIGHT
+                    - layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET * 2.0,
             );
             self.inner.draw(ctx, blocked, body_rect, game_ctx, entity);
         }

@@ -284,7 +284,6 @@ fn animation_controller_workspace_inspector_open_enters_assigned_controller() ->
         any_state_position: ControllerNodePosition::default(),
         states: vec![AnimationState {
             id: AnimationStateId(1),
-            name: "Idle".to_owned(),
             clip: ClipId::Idle,
             playback: ControllerPlayback::Loop,
             position: ControllerNodePosition::default(),

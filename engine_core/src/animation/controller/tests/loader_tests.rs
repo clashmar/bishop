@@ -14,14 +14,12 @@ fn controller_fixture() -> AnimationController {
         states: vec![
             AnimationState {
                 id: AnimationStateId(1),
-                name: "Idle".to_owned(),
                 clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
                 position: ControllerNodePosition { x: 0.0, y: 0.0 },
             },
             AnimationState {
                 id: AnimationStateId(2),
-                name: "Stand".to_owned(),
                 clip: ClipId::Custom("Stand".to_owned()),
                 position: ControllerNodePosition { x: 80.0, y: 0.0 },
                 playback: ControllerPlayback::Once,
@@ -183,9 +181,6 @@ fn get_or_load_rejects_invalid_controller_structure(
     let mut invalid_target = controller_fixture();
     invalid_target.transitions[0].target = AnimationStateId(99);
 
-    let mut empty_conditions = controller_fixture();
-    empty_conditions.transitions[0].conditions.clear();
-
     let mut invalid_self_transition = controller_fixture();
     invalid_self_transition.transitions[0].target = AnimationStateId(2);
 
@@ -197,7 +192,6 @@ fn get_or_load_rejects_invalid_controller_structure(
         (AnimationControllerId(25), missing_entry),
         (AnimationControllerId(26), invalid_source),
         (AnimationControllerId(27), invalid_target),
-        (AnimationControllerId(28), empty_conditions),
         (AnimationControllerId(34), invalid_self_transition),
         (AnimationControllerId(35), invalid_loop_completion),
     ];

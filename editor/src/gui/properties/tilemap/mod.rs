@@ -5,6 +5,7 @@ use self::details_module::TilemapDetailsModule;
 use self::library_module::TilemapLibraryModule;
 use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
+use crate::gui::field_layout::INSPECTOR_CONTENT_INSET;
 use crate::shared::scene_ui::inspector::{InspectorContent, InspectorContext, InspectorOutput};
 use crate::tilemap::background_module::BackgroundModule;
 use bishop::prelude::*;
@@ -12,7 +13,6 @@ use engine_core::game::GameCtxMut;
 use engine_core::tiles::{TileDefId, TileRegistry};
 use widgets::constants::layout;
 
-const OUTER_PADDING: f32 = 10.0;
 const BACKGROUND_SECTION_HEIGHT: f32 = 70.0;
 
 #[derive(Clone, Debug, Default)]
@@ -113,9 +113,9 @@ impl InspectorContent for TilemapProperties {
     ) -> InspectorOutput {
         self.state.reconcile(game_ctx.tile_registry);
 
-        let mut y = rect.y + OUTER_PADDING;
-        let content_x = rect.x + OUTER_PADDING;
-        let content_w = rect.w - OUTER_PADDING * 2.0;
+        let mut y = rect.y + INSPECTOR_CONTENT_INSET;
+        let content_x = rect.x + INSPECTOR_CONTENT_INSET;
+        let content_w = rect.w - INSPECTOR_CONTENT_INSET * 2.0;
 
         let mut output = InspectorOutput::default();
         if self.library.visible(&self.state, game_ctx) {
@@ -163,7 +163,7 @@ impl InspectorContent for TilemapProperties {
         game_ctx: &mut GameCtxMut,
         _insp_ctx: &InspectorContext,
     ) -> f32 {
-        let mut height = OUTER_PADDING;
+        let mut height = INSPECTOR_CONTENT_INSET;
 
         if self.library.visible(&self.state, game_ctx) {
             height += self.library.height() + layout::WIDGET_SPACING;
@@ -182,7 +182,7 @@ impl InspectorContent for TilemapProperties {
             height += BACKGROUND_SECTION_HEIGHT;
         }
 
-        height + OUTER_PADDING
+        height + INSPECTOR_CONTENT_INSET
     }
 }
 

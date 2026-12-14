@@ -25,7 +25,7 @@ use super::{ParticleEmitterModule, apply_config_candidate};
 mod numeric_fields;
 pub(super) mod tooltips;
 
-pub(super) const ROW_HEIGHT: f32 = 30.0;
+pub(super) const ROW_HEIGHT: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 pub(super) const FIELD_GAP: f32 = layout::WIDGET_SPACING;
 const LABEL_Y_OFFSET: f32 = 20.0;
 pub(super) const MODE_LABEL: &str = "Mode:";

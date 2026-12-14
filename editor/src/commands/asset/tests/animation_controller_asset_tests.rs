@@ -40,7 +40,6 @@ fn animation_controller_asset_create_writes_canonical_ron_and_registers_typed_id
             any_state_position: ControllerNodePosition { x: -240.0, y: 0.0 },
             states: vec![AnimationState {
                 id: AnimationStateId(0),
-                name: "Idle".to_owned(),
                 clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
                 position: ControllerNodePosition { x: 0.0, y: 0.0 },

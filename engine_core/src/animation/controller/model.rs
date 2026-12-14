@@ -11,7 +11,7 @@ pub struct AnimationControllerId(
     pub usize,
 );
 
-/// Identifies a controller state independently of its display name.
+/// Identifies a controller state independently of its clip.
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
 )]
@@ -52,13 +52,11 @@ pub struct AnimationController {
     pub transitions: Vec<AnimationTransition>,
 }
 
-/// Defines one named controller state and its clip playback policy.
+/// Defines one clip-backed controller state and its playback policy.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct AnimationState {
     /// Stable identifier used by transitions.
     pub id: AnimationStateId,
-    /// Author-facing display name.
-    pub name: String,
     /// Animation clip selected while this state is active.
     pub clip: ClipId,
     /// Playback policy used while this state is active.

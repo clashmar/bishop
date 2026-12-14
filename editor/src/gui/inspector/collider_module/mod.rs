@@ -26,8 +26,8 @@ pub(super) mod sync;
 #[cfg(test)]
 mod tests;
 
-const ROW_H: f32 = 30.0;
-const LABEL_Y_OFFSET: f32 = 20.0;
+const ROW_H: f32 = layout_constants::INSPECTOR_FIELD_ROW_HEIGHT;
+const LABEL_Y_OFFSET: f32 = layout_constants::INSPECTOR_LABEL_BASELINE_OFFSET;
 const COLON_GAP: f32 = 8.0;
 const NUM_FIELD_W: f32 = 64.0;
 const COLUMN_GAP: f32 = 8.0;

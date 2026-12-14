@@ -1,14 +1,13 @@
 use crate::animation::controller::{
     AnimationController, AnimationControllerDiagnostic, AnimationControllerId, AnimationTransition,
-    ComparisonOperator, ConditionValue, ControllerPlayback, TransitionCondition, TransitionSource,
+    ComparisonOperator, ConditionValue, TransitionCondition, validate_animation_controller,
 };
 use crate::animation::clips::ClipDef;
 use crate::animation::ClipId;
 use crate::assets::{AssetKey, AssetRegistry};
 use crate::ecs::component_registry::{COMPONENTS, ConditionFieldReader};
-use crate::ecs::reflect_field::ConditionFieldType;
 use crate::storage::ResourceSource;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Owns cached controller definitions and load diagnostics.
@@ -119,7 +118,9 @@ impl AnimationControllerManager {
                 format!("controller RON is invalid: {error}"),
             )
         })?;
-        validate_definition(id, &resource_path, &definition)?;
+        if let Some(issue) = validate_animation_controller(&definition).into_iter().next() {
+            return Err(diagnostic(id, Some(resource_path.clone()), issue.message));
+        }
         let transitions = compile_transitions(id, &resource_path, &definition)?;
 
         Ok(CompiledController {
@@ -157,8 +158,8 @@ impl CompiledController {
                     self.controller_id,
                     Some(self.resource_path.clone()),
                     format!(
-                        "state '{}' references missing animation clip '{}'",
-                        state.name, state.clip
+                        "state {} references missing animation clip '{}'",
+                        state.id.0, state.clip
                     ),
                 ));
             }
@@ -229,15 +230,10 @@ fn compile_condition(
             format!("component '{component_type}' has no condition field '{field_name}'"),
         ));
     };
-    let enum_type = validate_condition_operand(
-        id,
-        resource_path,
-        component_type,
-        field_name,
-        field.value_type,
-        *operator,
-        value,
-    )?;
+    let enum_type = match field.value_type {
+        crate::ecs::reflect_field::ConditionFieldType::Enum { enum_type, .. } => Some(enum_type),
+        _ => None,
+    };
 
     Ok(CompiledCondition::ComponentField {
         reader,
@@ -246,147 +242,6 @@ fn compile_condition(
         value: value.clone(),
         enum_type,
     })
-}
-
-fn validate_condition_operand(
-    id: AnimationControllerId,
-    resource_path: &Path,
-    component_type: &str,
-    field_name: &str,
-    field_type: ConditionFieldType,
-    operator: ComparisonOperator,
-    value: &ConditionValue,
-) -> Result<Option<&'static str>, AnimationControllerDiagnostic> {
-    let valid = match (field_type, value) {
-        (ConditionFieldType::Bool, ConditionValue::Bool(_))
-        | (ConditionFieldType::String, ConditionValue::String(_)) => {
-            matches!(operator, ComparisonOperator::Eq | ComparisonOperator::NotEq)
-        }
-        (ConditionFieldType::I32, ConditionValue::I32(_))
-        | (ConditionFieldType::F32, ConditionValue::F32(_)) => true,
-        (
-            ConditionFieldType::Enum {
-                serialized_variants, ..
-            },
-            ConditionValue::EnumVariant(variant),
-        ) => {
-            matches!(operator, ComparisonOperator::Eq | ComparisonOperator::NotEq)
-                && serialized_variants.contains(&variant.as_str())
-        }
-        _ => false,
-    };
-    if !valid {
-        return Err(diagnostic(
-            id,
-            Some(resource_path.to_path_buf()),
-            format!(
-                "condition for '{component_type}.{field_name}' has an unsupported operator or value"
-            ),
-        ));
-    }
-
-    Ok(match field_type {
-        ConditionFieldType::Enum { enum_type, .. } => Some(enum_type),
-        _ => None,
-    })
-}
-
-fn validate_definition(
-    id: AnimationControllerId,
-    resource_path: &Path,
-    definition: &AnimationController,
-) -> Result<(), AnimationControllerDiagnostic> {
-    let mut state_ids = HashSet::with_capacity(definition.states.len());
-    for state in &definition.states {
-        if !state_ids.insert(state.id) {
-            return Err(diagnostic(
-                id,
-                Some(resource_path.to_path_buf()),
-                format!("duplicate state id {}", state.id.0),
-            ));
-        }
-    }
-
-    if !state_ids.contains(&definition.entry_state) {
-        return Err(diagnostic(
-            id,
-            Some(resource_path.to_path_buf()),
-            format!("entry state {} does not exist", definition.entry_state.0),
-        ));
-    }
-
-    let mut transition_ids = HashSet::with_capacity(definition.transitions.len());
-    for transition in &definition.transitions {
-        if !transition_ids.insert(transition.id) {
-            return Err(diagnostic(
-                id,
-                Some(resource_path.to_path_buf()),
-                format!("duplicate transition id {}", transition.id.0),
-            ));
-        }
-
-        if transition.conditions.is_empty() {
-            return Err(diagnostic(
-                id,
-                Some(resource_path.to_path_buf()),
-                "transition has no conditions",
-            ));
-        }
-
-        match transition.source {
-            TransitionSource::Any => {
-                if transition
-                    .conditions
-                    .iter()
-                    .any(|condition| matches!(condition, TransitionCondition::ClipFinished))
-                {
-                    return Err(diagnostic(
-                        id,
-                        Some(resource_path.to_path_buf()),
-                        "ClipFinished requires a state-local source",
-                    ));
-                }
-            }
-            TransitionSource::State(source) => {
-                let Some(state) = definition.states.iter().find(|state| state.id == source) else {
-                    return Err(diagnostic(
-                        id,
-                        Some(resource_path.to_path_buf()),
-                        format!("transition source state {} does not exist", source.0),
-                    ));
-                };
-                if transition.target == source && !transition.reenter {
-                    return Err(diagnostic(
-                        id,
-                        Some(resource_path.to_path_buf()),
-                        "self-transition must enable re-entry",
-                    ));
-                }
-                if state.playback != ControllerPlayback::Once
-                    && transition
-                        .conditions
-                        .iter()
-                        .any(|condition| matches!(condition, TransitionCondition::ClipFinished))
-                {
-                    return Err(diagnostic(
-                        id,
-                        Some(resource_path.to_path_buf()),
-                        "ClipFinished requires a one-shot source state",
-                    ));
-                }
-            }
-        }
-
-        if !state_ids.contains(&transition.target) {
-            return Err(diagnostic(
-                id,
-                Some(resource_path.to_path_buf()),
-                format!("transition target state {} does not exist", transition.target.0),
-            ));
-        }
-    }
-
-    Ok(())
 }
 
 fn diagnostic(

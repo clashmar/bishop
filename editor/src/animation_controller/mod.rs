@@ -1,10 +1,15 @@
 mod actions;
 mod canvas;
+mod condition_editor;
+mod condition_operand_editor;
 mod document;
 mod drag;
 mod geometry;
 mod interaction;
+mod property_controls;
+mod property_edit;
 mod selection;
+mod validation;
 pub(crate) mod inspector;
 
 #[cfg(test)]
@@ -42,6 +47,7 @@ pub(crate) struct AnimationControllerEditor {
     active_rects: Vec<Rect>,
     interaction: GraphInteraction,
     inspector: Inspector,
+    validation_issues: Vec<engine_core::animation::controller::AnimationControllerValidationIssue>,
 }
 
 impl AnimationControllerEditor {
@@ -57,6 +63,7 @@ impl AnimationControllerEditor {
             active_rects: Vec::new(),
             interaction: GraphInteraction::default(),
             inspector: Inspector::new(),
+            validation_issues: Vec::new(),
         }
     }
 
@@ -70,11 +77,13 @@ impl AnimationControllerEditor {
         self.return_mode = Some(return_mode);
         self.return_camera = Some(return_camera);
         self.interaction.open_document();
+        self.validation_issues.clear();
     }
 
     fn leave(&mut self) -> Option<(EditorMode, Camera2D)> {
         self.document = None;
         self.interaction.close_document();
+        self.validation_issues.clear();
         Some((self.return_mode.take()?, self.return_camera.take()?))
     }
 
@@ -132,6 +141,7 @@ impl AnimationControllerEditor {
             camera,
             grid_renderer,
             &self.interaction,
+            &self.validation_issues,
         );
     }
 
@@ -161,7 +171,25 @@ impl AnimationControllerEditor {
             room_zones_visible: false,
         };
         self.inspector.select_animation_controller();
+        let selected_state = self.interaction.selection().primary_state();
+        let selected_transition = selected_state
+            .is_none()
+            .then(|| self.interaction.selection().transitions().last().copied())
+            .flatten();
         let mut game_ctx = game.ctx_mut();
+        let validation_issues = validation::validate_controller(
+            document.controller_id(),
+            document.controller(),
+            game_ctx.ecs,
+        );
+        self.validation_issues = validation_issues.clone();
+        self.inspector.animation_controller.set_context(
+            document.controller_id(),
+            document.controller(),
+            selected_state,
+            selected_transition,
+            validation_issues,
+        );
         self.inspector
             .draw_active_pane(ctx, &mut game_ctx, &inspector_context);
     }

@@ -8,7 +8,7 @@ use engine_core::game::GameCtxMut;
 use engine_core::worlds::world::World;
 use ::widgets::{constants::{colors, layout}, Checkbox, Label};
 
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 const LABEL_Y_OFFSET: f32 = 20.0;
 const CHECKBOX_LABEL_GAP: f32 = 6.0;
 

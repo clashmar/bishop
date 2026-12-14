@@ -11,7 +11,7 @@ use ::widgets::*;
 
 const TITLE: &str = "World Exit";
 const RETURN_LABEL: &str = ExitDestination::RETURN_LABEL;
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 const DROP_W_REDUCTION: f32 = 10.0;
 
 /// Inspector module for the `WorldExit` component.

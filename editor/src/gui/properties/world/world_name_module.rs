@@ -5,9 +5,10 @@ use bishop::{Rect, WgpuContext};
 use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::game::GameCtxMut;
 use engine_core::worlds::world::World;
+use widgets::constants::layout;
 use widgets::{InputCommit, WidgetId};
 
-const NAME_ROW_HEIGHT: f32 = 30.0;
+const NAME_ROW_HEIGHT: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 
 /// Edits a world's name and returns the rename action to its host.
 pub struct WorldNameModule {

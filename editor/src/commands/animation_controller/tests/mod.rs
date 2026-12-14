@@ -20,7 +20,6 @@ fn controller_fixture() -> AnimationController {
         any_state_position: ControllerNodePosition { x: -320.0, y: 0.0 },
         states: vec![AnimationState {
             id: AnimationStateId(0),
-            name: "Idle".to_string(),
             clip: ClipId::Idle,
             playback: ControllerPlayback::Loop,
             position: ControllerNodePosition { x: 0.0, y: 0.0 },
@@ -32,8 +31,7 @@ fn controller_fixture() -> AnimationController {
 fn second_state() -> AnimationState {
     AnimationState {
         id: AnimationStateId(1),
-        name: "Run".to_string(),
-        clip: ClipId::Idle,
+        clip: ClipId::Run,
         playback: ControllerPlayback::Loop,
         position: ControllerNodePosition { x: 300.0, y: 0.0 },
     }

@@ -4,6 +4,31 @@ use crate::animation::clips::ClipState;
 use crate::animation::ClipId;
 
 #[test]
+fn empty_transition_conditions_make_an_unconditional_transition() -> Result<(), Box<dyn std::error::Error>> {
+    let id = AnimationControllerId(829);
+    let (ecs, entity) = fixture_entity();
+    let mut definition = base_definition();
+    definition.transitions = vec![state_transition(
+        AnimationTransitionId(0),
+        AnimationStateId(1),
+        AnimationStateId(2),
+        Vec::new(),
+        false,
+    )];
+    let controller = compiled(id, &definition).map_err(std::io::Error::other)?;
+    let mut animation = animation(id);
+
+    evaluate_controller(&mut animation, &controller, &ecs, entity);
+
+    assert_eq!(animation.current, Some(ClipId::Run));
+    assert_eq!(
+        animation.controller_runtime.map(|runtime| runtime.state),
+        Some(AnimationStateId(2))
+    );
+    Ok(())
+}
+
+#[test]
 fn evaluator_requires_every_condition_on_an_edge_and_uses_first_eligible_edge(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let id = AnimationControllerId(830);

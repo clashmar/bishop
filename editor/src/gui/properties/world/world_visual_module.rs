@@ -12,7 +12,7 @@ use engine_core::worlds::{WorldVisual, world::World};
 use ::widgets::constants::layout;
 use ::widgets::{Button, ColorInput, ColorInputEdit, WidgetId};
 
-const ROW_HEIGHT: f32 = 30.0;
+const ROW_HEIGHT: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WorldVisualControlMode {

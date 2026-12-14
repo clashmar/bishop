@@ -18,6 +18,7 @@ use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
 use crate::commands::world::EditWorldTagsCmd;
 use crate::editor_global::push_command;
+use crate::gui::field_layout::INSPECTOR_CONTENT_INSET;
 use crate::gui::gui_constants;
 use crate::shared::scene_ui::inspector::InspectorContent;
 use crate::shared::scene_ui::inspector::{InspectorContext, InspectorOutput};
@@ -114,9 +115,16 @@ impl InspectorContent for WorldProperties {
             return output;
         };
         let mut world_clone = world.clone();
-        let y = rect.y + 10.0 + world_module_content_height(&self.name, &self.modules, game_ctx);
-        let content_w = rect.w - 20.0;
-        let nav_rect = Rect::new(rect.x + 10.0, y, content_w, self.navigation.height());
+        let y = rect.y
+            + INSPECTOR_CONTENT_INSET
+            + world_module_content_height(&self.name, &self.modules, game_ctx);
+        let content_w = rect.w - INSPECTOR_CONTENT_INSET * 2.0;
+        let nav_rect = Rect::new(
+            rect.x + INSPECTOR_CONTENT_INSET,
+            y,
+            content_w,
+            self.navigation.height(),
+        );
         let previous_navigation_expansion = self.navigation.expansion_state();
         self.navigation
             .draw(ctx, nav_rect, &mut world_clone, game_ctx, insp_ctx);
@@ -161,17 +169,22 @@ fn draw_world_modules(
     let original_tags = world.tags.clone();
     let mut world_clone = world.clone();
     let original_visual = world_clone.meta.visual;
-    let content_w = rect.w - 20.0;
-    let mut y = rect.y + 10.0;
+    let content_w = rect.w - INSPECTOR_CONTENT_INSET * 2.0;
+    let mut y = rect.y + INSPECTOR_CONTENT_INSET;
 
-    let name_rect = Rect::new(rect.x + 10.0, y, content_w, name.height());
+    let name_rect = Rect::new(rect.x + INSPECTOR_CONTENT_INSET, y, content_w, name.height());
     name.draw(ctx, name_rect, &mut world_clone, game_ctx, insp_ctx);
     output.host_action = name.take_host_action();
     y += name.height() + layout::WIDGET_SPACING;
 
     for module in modules {
         if module.visible(&world_clone, game_ctx) {
-            let module_rect = Rect::new(rect.x + 10.0, y, content_w, module.height());
+            let module_rect = Rect::new(
+                rect.x + INSPECTOR_CONTENT_INSET,
+                y,
+                content_w,
+                module.height(),
+            );
             let previous_expansion = module.expansion_state();
             module.draw(ctx, module_rect, &mut world_clone, game_ctx, insp_ctx);
             if output.expanded_module_rect.is_none() {

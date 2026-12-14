@@ -12,10 +12,6 @@ pub(crate) enum GraphEdit {
     AddState {
         position: ControllerNodePosition,
     },
-    RenameState {
-        state_id: AnimationStateId,
-        name: String,
-    },
     SetEntryState {
         state_id: AnimationStateId,
     },
@@ -66,7 +62,6 @@ pub(crate) struct GraphEditResult {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GraphEditError {
-    EmptyName,
     StateNotFound,
     TransitionNotFound,
     CannotDeleteLastState,
@@ -82,7 +77,6 @@ pub(crate) enum GraphEditError {
 impl fmt::Display for GraphEditError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
-            Self::EmptyName => "state name cannot be empty",
             Self::StateNotFound => "selected controller state no longer exists",
             Self::TransitionNotFound => "selected controller transition no longer exists",
             Self::CannotDeleteLastState => "a controller must keep at least one state",
@@ -112,10 +106,8 @@ pub(crate) fn apply_graph_edit(
         GraphEdit::AddState { position } => {
             validate_position(*position)?;
             let id = next_state_id(&edited)?;
-            let name = unique_state_name("New State", &edited.states);
             edited.states.push(AnimationState {
                 id,
-                name,
                 clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
                 position: *position,
@@ -124,18 +116,6 @@ pub(crate) fn apply_graph_edit(
                 edited.entry_state = id;
             }
             created_state_id = Some(id);
-        }
-        GraphEdit::RenameState { state_id, name } => {
-            let name = name.trim();
-            if name.is_empty() {
-                return Err(GraphEditError::EmptyName);
-            }
-            let state = edited
-                .states
-                .iter_mut()
-                .find(|state| state.id == *state_id)
-                .ok_or(GraphEditError::StateNotFound)?;
-            state.name = name.to_string();
         }
         GraphEdit::SetEntryState { state_id } => {
             if !edited.states.iter().any(|state| state.id == *state_id) {
@@ -152,7 +132,6 @@ pub(crate) fn apply_graph_edit(
                 .ok_or(GraphEditError::StateNotFound)?;
             let id = next_state_id(&edited)?;
             duplicate.id = id;
-            duplicate.name = unique_state_name(&format!("{} Copy", duplicate.name), &edited.states);
             duplicate.position.x += 64.0;
             validate_position(duplicate.position)?;
             edited.states.push(duplicate);
@@ -308,20 +287,6 @@ fn next_transition_id(
             .map(AnimationTransitionId)
             .ok_or(GraphEditError::IdExhausted),
         None => Ok(AnimationTransitionId(0)),
-    }
-}
-
-fn unique_state_name(base: &str, states: &[AnimationState]) -> String {
-    if states.iter().all(|state| state.name != base) {
-        return base.to_string();
-    }
-    let mut suffix = 2;
-    loop {
-        let candidate = format!("{base} {suffix}");
-        if states.iter().all(|state| state.name != candidate) {
-            return candidate;
-        }
-        suffix += 1;
     }
 }
 

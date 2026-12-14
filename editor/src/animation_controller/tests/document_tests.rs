@@ -17,13 +17,12 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-fn sample_controller(state_name: &str) -> AnimationController {
+fn sample_controller() -> AnimationController {
     AnimationController {
         entry_state: AnimationStateId(1),
         any_state_position: ControllerNodePosition::default(),
         states: vec![AnimationState {
             id: AnimationStateId(1),
-            name: state_name.to_owned(),
             clip: ClipId::Idle,
             playback: ControllerPlayback::Loop,
             position: ControllerNodePosition::default(),
@@ -58,7 +57,7 @@ fn register_controller(
 fn animation_controller_workspace_loads_registered_model_from_resource_path() -> io::Result<()> {
     let _context = setup_editor("animation_controller_workspace_load");
     let id = AnimationControllerId(31);
-    let expected = sample_controller("Idle State");
+    let expected = sample_controller();
     let path = with_editor(|editor| register_controller(editor, id, &expected))?;
 
     let document = AnimationControllerDocument::load(id, path.clone())?;
@@ -73,17 +72,17 @@ fn animation_controller_workspace_loads_registered_model_from_resource_path() ->
 fn animation_controller_workspace_save_and_reopen_preserves_registered_identity() -> io::Result<()> {
     let _context = setup_editor("animation_controller_workspace_reopen");
     let id = AnimationControllerId(32);
-    let initial = sample_controller("Idle State");
+    let initial = sample_controller();
     let path = with_editor(|editor| register_controller(editor, id, &initial))?;
     let mut document = AnimationControllerDocument::load(id, path.clone())?;
-    document.controller.states[0].name = "Edited State".to_owned();
+    document.controller.states[0].clip = ClipId::Run;
 
     document.save()?;
     let reopened = AnimationControllerDocument::load(id, path.clone())?;
 
     assert_eq!(reopened.controller_id, id);
     assert_eq!(reopened.resource_path, path);
-    assert_eq!(reopened.controller.states[0].name, "Edited State");
+    assert_eq!(reopened.controller.states[0].clip, ClipId::Run);
     Ok(())
 }
 
@@ -91,7 +90,7 @@ fn animation_controller_workspace_save_and_reopen_preserves_registered_identity(
 fn animation_controller_workspace_entry_preserves_return_mode_and_prefab_navigation() -> io::Result<()> {
     let _context = setup_editor("animation_controller_workspace_entry");
     let controller_id = AnimationControllerId(33);
-    let controller = sample_controller("Idle State");
+    let controller = sample_controller();
     let previous_mode = EditorMode::Prefab(PrefabId(7));
     let previous_prefab_return = Some(EditorMode::Menu);
 
@@ -113,7 +112,7 @@ fn animation_controller_workspace_entry_preserves_return_mode_and_prefab_navigat
 fn animation_controller_workspace_back_restores_the_previous_mode() -> io::Result<()> {
     let _context = setup_editor("animation_controller_workspace_back");
     let controller_id = AnimationControllerId(34);
-    let controller = sample_controller("Idle State");
+    let controller = sample_controller();
     let previous_mode = EditorMode::Prefab(PrefabId(8));
     let previous_camera = Camera2D::new(Vec2::new(12.0, 24.0), Vec2::new(2.0, 2.0));
 
@@ -140,7 +139,7 @@ fn animation_controller_workspace_back_restores_the_previous_mode() -> io::Resul
 fn animation_controller_workspace_save_action_persists_current_document_ron() -> io::Result<()> {
     let _context = setup_editor("animation_controller_workspace_save");
     let controller_id = AnimationControllerId(35);
-    let initial = sample_controller("Idle State");
+    let initial = sample_controller();
     let path = with_editor(|editor| register_controller(editor, controller_id, &initial))?;
 
     with_editor(|editor| -> io::Result<()> {
@@ -148,7 +147,7 @@ fn animation_controller_workspace_save_action_persists_current_document_ron() ->
         let Some(document) = editor.animation_controller_editor.document.as_mut() else {
             return Err(io::Error::other("controller document should be open"));
         };
-        document.controller.states[0].name = "Saved State".to_owned();
+        document.controller.states[0].clip = ClipId::Walk;
         assert!(EditorAction::Save.is_available_in(editor.mode));
 
         editor.save();
@@ -157,6 +156,6 @@ fn animation_controller_workspace_save_action_persists_current_document_ron() ->
 
     let contents = fs::read_to_string(&path)?;
     let saved: AnimationController = ron::from_str(&contents).map_err(io::Error::other)?;
-    assert_eq!(saved.states[0].name, "Saved State");
+    assert_eq!(saved.states[0].clip, ClipId::Walk);
     Ok(())
 }

@@ -1,5 +1,5 @@
 use super::super::PropertyModule;
-use super::super::collapsible::COLLAPSIBLE_CONTENT_INSET;
+use crate::gui::field_layout::COLLAPSIBLE_CONTENT_INSET;
 use crate::gui::asset_import::import_asset_from_dialog;
 use crate::gui::widgets::font_selector::draw_font_dropdown;
 use crate::shared::scene_ui::inspector::{InspectorContext, InspectorHostAction};

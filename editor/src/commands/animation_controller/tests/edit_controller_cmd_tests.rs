@@ -26,8 +26,7 @@ fn animation_controller_edit_command_snapshot_executes_undoes_and_redoes_atomica
     let mut after = before.clone();
     after.states.push(AnimationState {
         id: AnimationStateId(1),
-        name: "Run".to_string(),
-        clip: ClipId::Idle,
+        clip: ClipId::Run,
         playback: ControllerPlayback::Loop,
         position: ControllerNodePosition { x: 300.0, y: 0.0 },
     });
@@ -68,7 +67,7 @@ fn animation_controller_edit_command_failed_write_preserves_document_and_resourc
     let file_name = format!("write-failure.{}", extensions::ANIMATOR);
     let resource_path = register_controller(controller_id, &file_name, before.clone())?;
     let mut after = before.clone();
-    after.states[0].name = "Changed".to_string();
+    after.states[0].clip = ClipId::Run;
     fs::remove_file(&resource_path)?;
     fs::create_dir(&resource_path)?;
     let sentinel_path = resource_path.join("sentinel");
@@ -116,15 +115,8 @@ fn animation_controller_edit_command_round_trips_state_mutations_as_snapshots(
         },
     )?;
     let new_id = add.created_state_id.expect("new state has an ID");
-    let rename = apply_graph_edit(
-        &add.controller,
-        GraphEdit::RenameState {
-            state_id: new_id,
-            name: "Walk".to_string(),
-        },
-    )?;
     let duplicate = apply_graph_edit(
-        &rename.controller,
+        &add.controller,
         GraphEdit::DuplicateState { state_id: new_id },
     )?;
     let duplicate_id = duplicate.created_state_id.expect("duplicate has an ID");
@@ -141,7 +133,7 @@ fn animation_controller_edit_command_round_trips_state_mutations_as_snapshots(
         "animation_controller_state_mutations",
         AnimationControllerId(41),
         initial,
-        vec![add.controller, rename.controller, duplicate.controller, delete.controller],
+        vec![add.controller, duplicate.controller, delete.controller],
     )
 }
 

@@ -10,7 +10,7 @@ use engine_core::worlds::world::World;
 use ::widgets::constants::{colors, layout};
 use ::widgets::{NumberInput, WidgetId};
 
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 const LABEL_Y_OFFSET: f32 = 20.0;
 const COLON_GAP: f32 = 8.0;
 const ROW_LABEL_INPUT_GAP: f32 = 10.0;

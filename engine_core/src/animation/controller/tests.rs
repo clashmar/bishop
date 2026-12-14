@@ -16,14 +16,12 @@ fn controller_fixture() -> AnimationController {
         states: vec![
             AnimationState {
                 id: AnimationStateId(1),
-                name: "Idle".to_owned(),
                 clip: ClipId::Idle,
                 playback: ControllerPlayback::Loop,
                 position: ControllerNodePosition { x: 12.0, y: 24.0 },
             },
             AnimationState {
                 id: AnimationStateId(2),
-                name: "Stand".to_owned(),
                 clip: ClipId::Custom("Stand".to_owned()),
                 playback: ControllerPlayback::Once,
                 position: ControllerNodePosition { x: 48.0, y: 72.0 },
@@ -40,6 +38,17 @@ fn controller_fixture() -> AnimationController {
 }
 
 #[test]
+fn animation_state_persists_clip_without_an_independent_name() -> Result<(), Box<dyn std::error::Error>> {
+    let controller = controller_fixture();
+    let serialized = ron::to_string(&controller)?;
+
+    assert!(!serialized.contains("name"));
+    let decoded: AnimationController = ron::from_str(&serialized)?;
+    assert_eq!(decoded.states[1].clip, ClipId::Custom("Stand".to_owned()));
+    Ok(())
+}
+
+#[test]
 fn animation_controller_round_trips_through_ron() -> Result<(), Box<dyn std::error::Error>> {
     let controller = controller_fixture();
 
@@ -47,20 +56,6 @@ fn animation_controller_round_trips_through_ron() -> Result<(), Box<dyn std::err
     let decoded: AnimationController = ron::from_str(&serialized)?;
     assert_eq!(ron::to_string(&decoded)?, serialized);
     Ok(())
-}
-
-#[test]
-fn animation_state_rename_preserves_numeric_transition_ids() {
-    let mut controller = controller_fixture();
-
-    controller.states[1].name = "Stand Transition".to_owned();
-
-    assert_eq!(controller.states[1].id, AnimationStateId(2));
-    assert_eq!(
-        controller.transitions[0].source,
-        TransitionSource::State(AnimationStateId(2))
-    );
-    assert_eq!(controller.transitions[0].target, AnimationStateId(1));
 }
 
 #[test]

@@ -454,7 +454,6 @@ fn initial_controller(mut clips: Vec<ClipId>) -> AnimationController {
         .enumerate()
         .map(|(index, clip)| AnimationState {
             id: AnimationStateId(index as u32),
-            name: clip.canonical_name(),
             clip,
             playback: ControllerPlayback::Loop,
             position: ControllerNodePosition {
