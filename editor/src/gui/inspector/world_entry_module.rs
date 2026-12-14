@@ -11,7 +11,7 @@ use ::widgets::*;
 const TITLE: &str = "World Entry";
 const BODY_TOP_PADDING: f32 = layout::WIDGET_SPACING;
 const BOTTOM_PADDING: f32 = layout::WIDGET_SPACING + 4.0;
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 
 /// Inspector module for the `WorldEntry` component.
 #[derive(Default)]

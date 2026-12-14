@@ -1,11 +1,12 @@
 pub mod game_text_settings_module;
 
+use crate::gui::field_layout::{COLLAPSIBLE_CONTENT_INSET, FIELD_HEIGHT, INSPECTOR_CONTENT_INSET};
 use crate::gui::gui_constants;
 use crate::gui::text_input::committed_name_change;
 use crate::gui::text_input::draw_labeled_text_input;
 use crate::shared::scene_ui::inspector::InspectorContent;
 use crate::shared::scene_ui::inspector::{InspectorContext, InspectorHostAction, InspectorOutput};
-use super::collapsible::{CollapsiblePropertyModule, COLLAPSIBLE_CONTENT_INSET};
+use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
 use game_text_settings_module::GameTextSettingsModule;
 use bishop::prelude::*;
@@ -13,10 +14,9 @@ use engine_core::game::GameCtxMut;
 use widgets::constants::{colors, layout};
 use widgets::*;
 
-const FIELD_HEIGHT: f32 = layout::DEFAULT_FIELD_HEIGHT;
 const START_WORLD_FIELD_TOP: f32 = 90.0;
 const GAME_FIELDS_HEIGHT: f32 = START_WORLD_FIELD_TOP + FIELD_HEIGHT;
-const TEXT_SETTINGS_MODULE_INSET: f32 = layout::WIDGET_PADDING - COLLAPSIBLE_CONTENT_INSET;
+const TEXT_SETTINGS_MODULE_INSET: f32 = INSPECTOR_CONTENT_INSET - COLLAPSIBLE_CONTENT_INSET;
 
 /// Editable properties for the current game.
 pub struct GameProperties {
@@ -55,9 +55,9 @@ impl InspectorContent for GameProperties {
         };
 
         let sub_rect = Rect::new(
-            rect.x + 10.0,
-            rect.y + 10.0,
-            rect.w - 20.0,
+            rect.x + INSPECTOR_CONTENT_INSET,
+            rect.y + INSPECTOR_CONTENT_INSET,
+            rect.w - INSPECTOR_CONTENT_INSET * 2.0,
             FIELD_HEIGHT,
         );
         let (edited, commit) =
@@ -76,7 +76,7 @@ impl InspectorContent for GameProperties {
             .unwrap_or("Select start world");
         ctx.draw_text(
             "Start World:",
-            rect.x + 10.0,
+            rect.x + INSPECTOR_CONTENT_INSET,
             rect.y + 67.0,
             layout::FIELD_TEXT_SIZE_16,
             colors::DEFAULT_TEXT_COLOR,
@@ -84,9 +84,9 @@ impl InspectorContent for GameProperties {
         if let Some(selection) = Dropdown::new(
             self.start_world_id,
             Rect::new(
-                rect.x + 10.0,
+                rect.x + INSPECTOR_CONTENT_INSET,
                 rect.y + START_WORLD_FIELD_TOP,
-                rect.w - 20.0,
+                rect.w - INSPECTOR_CONTENT_INSET * 2.0,
                 FIELD_HEIGHT,
             ),
             current_label,
@@ -144,7 +144,9 @@ mod tests {
     use bishop::Rect;
     use widgets::constants::layout;
 
-    use super::{text_settings_module_rect, COLLAPSIBLE_CONTENT_INSET};
+    use crate::gui::field_layout::COLLAPSIBLE_CONTENT_INSET;
+
+    use super::text_settings_module_rect;
 
     #[test]
     fn text_settings_content_matches_game_field_width() {

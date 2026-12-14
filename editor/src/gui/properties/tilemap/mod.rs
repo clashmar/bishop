@@ -9,6 +9,7 @@ use self::library_module::TilemapLibraryModule;
 use self::source_module::TilemapSourceModule;
 use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
+use crate::gui::field_layout::INSPECTOR_CONTENT_INSET;
 use crate::shared::scene_ui::inspector::{InspectorContent, InspectorContext, InspectorOutput};
 use crate::tilemap::background_module::BackgroundModule;
 use bishop::prelude::*;
@@ -305,7 +306,7 @@ impl InspectorContent for TilemapProperties {
         game_ctx: &mut GameCtxMut,
         _insp_ctx: &InspectorContext,
     ) -> f32 {
-        let mut height = OUTER_PADDING;
+        let mut height = INSPECTOR_CONTENT_INSET;
 
         if self.library.visible(&self.state, game_ctx) {
             height += self.library.height() + layout::WIDGET_SPACING;
@@ -323,7 +324,7 @@ impl InspectorContent for TilemapProperties {
             height += self.background.height();
         }
 
-        height + OUTER_PADDING
+        height + INSPECTOR_CONTENT_INSET
     }
 }
 

@@ -21,7 +21,7 @@ use crate::prefab::palette::{PrefabPaletteState, PREFAB_PALETTE_RECENT_CAP};
 use crate::storage::lua_stub_gen::collect_custom_event_tags;
 use crate::tilemap::tilemap_editor::*;
 use bishop::prelude::*;
-use engine_core::animation::{update_animation_sytem};
+use engine_core::animation::{animation_entities_for_room, update_entity_animations};
 use engine_core::assets::*;
 use engine_core::controls::Controls;
 use engine_core::ecs::components::ParticleEmitter;
@@ -253,15 +253,16 @@ impl RoomEditor {
         self.particle_preview
             .update(delta_time, selected_emitter, ecs);
 
-        update_animation_sytem(
+        let animation_entities = animation_entities_for_room(ecs, room.id);
+        update_entity_animations(
             ctx,
             ecs,
             asset_registry,
             sprite_manager,
             delta_time,
-            room.id,
+            &animation_entities,
         );
-        
+
         frame_edit::apply_pinned_frame(
             ctx,
             ecs,

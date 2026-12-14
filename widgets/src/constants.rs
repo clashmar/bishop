@@ -7,6 +7,12 @@ pub mod layout {
     pub const FIELD_TEXT_SIZE_16: f32 = 16.0;
     pub const DEFAULT_FIELD_HEIGHT: f32 = 30.0;
     pub const DEFAULT_CHECKBOX_DIMS: f32 = 20.0;
+    pub const INSPECTOR_CONTENT_INSET: f32 = WIDGET_PADDING;
+    pub const INSPECTOR_COLLAPSIBLE_CONTENT_INSET: f32 = 4.0;
+    pub const INSPECTOR_FIELD_ROW_HEIGHT: f32 = DEFAULT_FIELD_HEIGHT;
+    pub const INSPECTOR_FIELD_ROW_GAP: f32 = WIDGET_SPACING;
+    pub const INSPECTOR_LABEL_CONTROL_GAP: f32 = WIDGET_SPACING;
+    pub const INSPECTOR_LABEL_BASELINE_OFFSET: f32 = 20.0;
 }
 
 // Theme default colors.

@@ -4,6 +4,7 @@ use crate::editor_global::push_toast;
 use crate::with_editor;
 use crate::Editor;
 use bishop::text::FontId;
+use engine_core::animation::controller::AnimationControllerId;
 use engine_core::assets::{AssetKey, AssetKind, AssetRegistry};
 use engine_core::ecs::{SoundId, SpriteId};
 use engine_core::prefab::PrefabAsset;
@@ -143,6 +144,12 @@ pub(crate) fn register_asset(
             &editor.game.asset_registry,
             |id| AssetKey::Font(FontId(id)),
         ))),
+        AssetKind::AnimationController => {
+            AssetKey::AnimationController(AnimationControllerId(next_numeric_id(
+                &editor.game.asset_registry,
+                |id| AssetKey::AnimationController(AnimationControllerId(id)),
+            )))
+        },
     };
 
     if let Some(record) = editor.game.asset_registry.record(key) {

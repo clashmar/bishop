@@ -91,7 +91,12 @@ impl CollapsibleHeader {
 
         // Toggle button (- when open, + when closed)
         let symbol = if self.expanded { "-" } else { "+" };
-        let btn_rect = Rect::new(rect.x + 4.0, rect.y + 4.0, 16.0, 16.0);
+        let btn_rect = Rect::new(
+            rect.x + layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET,
+            rect.y + layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET,
+            16.0,
+            16.0,
+        );
         if Button::new(btn_rect, symbol)
             .text_offset(Self::BUTTON_TEXT_OFFSET)
             .suppressed(blocked)

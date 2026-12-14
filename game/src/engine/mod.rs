@@ -35,7 +35,7 @@ use crate::transitions::world_transitions::WorldTransitionManager;
 use bishop::prelude::*;
 use bishop::window::WindowMode;
 use bishop::BishopApp;
-use engine_core::animation::update_animation_sytem;
+use engine_core::animation::animation_system::AnimationSystem;
 use engine_core::audio::AudioManager;
 use engine_core::ecs::CurrentRoom;
 use engine_core::camera::CameraManager;
@@ -71,6 +71,8 @@ pub struct Engine {
     pub render_system: RenderSystem,
     /// Transient particle runtime owned by this game session.
     pub(crate) particle_system: ParticleSystem,
+    /// Runtime for clip advancement and state-machine evaluation.
+    animation_system: AnimationSystem,
     /// Runtime diagnostics overlay (playtest only).
     pub diagnostics: DiagnosticsOverlay,
     /// Dev tools for playtest debugging.
@@ -259,6 +261,7 @@ impl Engine {
             camera_manager: cfg.camera_manager,
             render_system,
             particle_system: ParticleSystem::new(),
+            animation_system: AnimationSystem::default(),
             diagnostics: DiagnosticsOverlay::new(),
             dev_tools: DevTools::default(),
             menu_manager,
@@ -368,25 +371,13 @@ impl Engine {
             // Keep borrow_mut in this scope
             let mut game_instance = self.game_instance.borrow_mut();
 
-            let game_ctx = game_instance.game.ctx_mut();
-            let asset_registry = game_ctx.asset_registry;
-            let sprite_manager = game_ctx.sprite_manager;
-            let ecs = game_ctx.ecs;
-
+            let mut game_ctx = game_instance.game.ctx_mut();
             if let Some(world) = game_ctx.world.as_deref() {
-                update_speech_timers(ecs, world, dt);
-                if let Some(current_room) = world.current_room() {
-                    let loader = self.ctx.borrow();
-                    update_animation_sytem(
-                        &*loader,
-                        ecs,
-                        asset_registry,
-                        sprite_manager,
-                        dt,
-                        current_room.id,
-                    );
-                }
+                update_speech_timers(game_ctx.ecs, world, dt);
             }
+            let loader = self.ctx.borrow();
+            self.animation_system
+                .advance_before_scripts(&*loader, &mut game_ctx, dt);
 
             // Activate scripts in this scope TODO: make this part of run_scripts when scope is finalized?
             let ctx = game_instance.game.ctx_mut();
@@ -403,6 +394,12 @@ impl Engine {
         // Run scripts outside borrow_mut scope
         if let Err(e) = ScriptSystem::run_scripts(dt, self) {
             omni_error!("Error running scripts: {}", e);
+        }
+
+        {
+            let mut game_instance = self.game_instance.borrow_mut();
+            self.animation_system
+                .evaluate_after_scripts(&mut game_instance.game);
         }
 
         let game_instance = self.game_instance.borrow();

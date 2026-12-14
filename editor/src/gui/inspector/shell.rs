@@ -1,3 +1,4 @@
+use crate::animation_controller::inspector::AnimationControllerProperties;
 use crate::app::EditorMode;
 use crate::game::GameEditorSubmode;
 use crate::gui::gui_constants::inspector;
@@ -32,6 +33,7 @@ pub struct Inspector {
     pub world_overview: WorldOverviewProperties,
     pub room: RoomProperties,
     pub(crate) tilemap: TilemapProperties,
+    pub(crate) animation_controller: AnimationControllerProperties,
     pub entity: Option<EntityInspector>,
     cycle_entities: Vec<Entity>,
     cycle_world_count: usize,
@@ -48,6 +50,7 @@ enum ActivePane {
     WorldOverview,
     Room,
     Tilemap,
+    AnimationController,
     Entity,
 }
 
@@ -62,6 +65,7 @@ impl Inspector {
             world_overview: WorldOverviewProperties::new(),
             room: RoomProperties::new(),
             tilemap: TilemapProperties::new(),
+            animation_controller: AnimationControllerProperties::new(),
             entity: None,
             cycle_entities: Vec::new(),
             cycle_world_count: 0,
@@ -94,6 +98,11 @@ impl Inspector {
     /// Selects the tilemap pane for the next draw.
     pub fn select_tilemap(&mut self) {
         self.active = ActivePane::Tilemap;
+    }
+
+    /// Selects the animation-controller pane for the next draw.
+    pub fn select_animation_controller(&mut self) {
+        self.active = ActivePane::AnimationController;
     }
 
     /// Sets the entities available for inspector navigation.
@@ -261,6 +270,9 @@ impl Inspector {
             }
             ActivePane::Room => InspectorContent::has_collapsible_modules(&self.room),
             ActivePane::Tilemap => InspectorContent::has_collapsible_modules(&self.tilemap),
+            ActivePane::AnimationController => {
+                InspectorContent::has_collapsible_modules(&self.animation_controller)
+            }
             ActivePane::Entity => self
                 .entity
                 .as_ref()
@@ -279,6 +291,9 @@ impl Inspector {
             }
             ActivePane::Room => InspectorContent::collapse_all(&mut self.room),
             ActivePane::Tilemap => InspectorContent::collapse_all(&mut self.tilemap),
+            ActivePane::AnimationController => {
+                InspectorContent::collapse_all(&mut self.animation_controller)
+            }
             ActivePane::Entity => {
                 if let Some(entity) = &mut self.entity {
                     InspectorContent::collapse_all(entity);
@@ -295,6 +310,9 @@ impl Inspector {
                 inspector::HEADER_HEIGHT
             }
             ActivePane::Tilemap => inspector::HEADER_HEIGHT,
+            ActivePane::AnimationController => {
+                InspectorContent::header_height(&self.animation_controller)
+            }
             ActivePane::Entity => self.entity.as_ref().map_or(0.0, |e| e.header_height()),
             ActivePane::Empty => 0.0,
         }
@@ -500,6 +518,30 @@ impl Inspector {
                 };
                 output.merge(body_output);
                 (output, self.tilemap.interactive_rects())
+            }
+            ActivePane::AnimationController => {
+                let mut output = self.animation_controller.draw_header(
+                    ctx,
+                    header_rect,
+                    blocked,
+                    game_ctx,
+                    insp_ctx,
+                );
+                let body_output = if visible {
+                    scrollable_pane::draw(
+                        &mut self.animation_controller,
+                        ctx,
+                        blocked,
+                        game_ctx,
+                        insp_ctx,
+                        body_rect,
+                        &mut self.scroll_state,
+                    )
+                } else {
+                    InspectorOutput::default()
+                };
+                output.merge(body_output);
+                (output, self.animation_controller.interactive_rects())
             }
             ActivePane::Entity => {
                 let output = if let Some(entity) = &mut self.entity {

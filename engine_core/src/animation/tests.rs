@@ -1,4 +1,8 @@
 use super::*;
+use crate::animation::controller::{
+    AnimationControllerId, AnimationControllerRuntime, AnimationStateId, ControllerPlayback,
+};
+use crate::worlds::room::RoomId;
 use bishop::prelude::*;
 use crate::ecs::*;
 use crate::assets::*;
@@ -55,6 +59,142 @@ fn updates_explicit_entities_without_current_room() {
     assert_eq!(frame.sprite_id, SpriteId(7));
 }
 
+fn advance_test_animation(mut animation: Animation, dt: f32) -> (Animation, CurrentFrame) {
+    let loader = PanicLoader;
+    let entity = Entity(900);
+    let mut ecs = Ecs::default();
+    let mut asset_registry = AssetRegistry::default();
+    let mut sprite_manager = SpriteManager::default();
+    if animation.states.is_empty() {
+        animation.init_runtime();
+    }
+    let clip_id = animation.current.clone().expect("test clip is active");
+    animation.sprite_cache.insert(clip_id, SpriteId(7));
+    ecs.add_component_to_entity(entity, animation);
+
+    update_entity_animations(
+        &loader,
+        &mut ecs,
+        &mut asset_registry,
+        &mut sprite_manager,
+        dt,
+        &HashSet::from([entity]),
+    );
+
+    (
+        ecs.get::<Animation>(entity)
+            .expect("animation remains in ECS")
+            .clone(),
+        ecs.get::<CurrentFrame>(entity)
+            .expect("animation publishes a frame")
+            .clone(),
+    )
+}
+
+#[test]
+fn controller_once_playback_finishes_even_when_clip_loops() {
+    let controller_id = AnimationControllerId(900);
+    let clip = ClipDef {
+        cols: 2,
+        fps: 1.0,
+        looping: true,
+        ..Default::default()
+    };
+    let animation = Animation {
+        clips: HashMap::from([(ClipId::Idle, clip)]),
+        current: Some(ClipId::Idle),
+        controller: Some(controller_id),
+        controller_runtime: Some(AnimationControllerRuntime {
+            controller_id,
+            state: AnimationStateId(1),
+            playback: ControllerPlayback::Once,
+        }),
+        ..Default::default()
+    };
+
+    let (animation, frame) = advance_test_animation(animation, 3.0);
+
+    assert!(animation.states.get(&ClipId::Idle).is_some_and(|state| state.finished));
+    assert_eq!(frame.col, 1);
+}
+
+#[test]
+fn controller_loop_playback_wraps_even_when_clip_is_one_shot() {
+    let controller_id = AnimationControllerId(901);
+    let clip = ClipDef {
+        cols: 2,
+        fps: 1.0,
+        looping: false,
+        ..Default::default()
+    };
+    let animation = Animation {
+        clips: HashMap::from([(ClipId::Idle, clip)]),
+        current: Some(ClipId::Idle),
+        controller: Some(controller_id),
+        controller_runtime: Some(AnimationControllerRuntime {
+            controller_id,
+            state: AnimationStateId(1),
+            playback: ControllerPlayback::Loop,
+        }),
+        ..Default::default()
+    };
+
+    let (animation, frame) = advance_test_animation(animation, 3.0);
+
+    assert!(!animation.states.get(&ClipId::Idle).is_some_and(|state| state.finished));
+    assert_eq!(frame.col, 1);
+}
+
+#[test]
+fn controller_loop_playback_clears_stale_finished_state() {
+    let controller_id = AnimationControllerId(903);
+    let animation = Animation {
+        clips: HashMap::from([(ClipId::Idle, ClipDef::default())]),
+        current: Some(ClipId::Idle),
+        controller: Some(controller_id),
+        controller_runtime: Some(AnimationControllerRuntime {
+            controller_id,
+            state: AnimationStateId(1),
+            playback: ControllerPlayback::Loop,
+        }),
+        ..Default::default()
+    };
+    let mut animation = animation;
+    animation.init_runtime();
+    animation.states.get_mut(&ClipId::Idle).expect("idle state exists").finished = true;
+
+    let (animation, _) = advance_test_animation(animation, 0.0);
+
+    assert!(!animation.states.get(&ClipId::Idle).is_some_and(|state| state.finished));
+}
+
+#[test]
+fn manual_override_uses_its_clip_loop_flag_instead_of_controller_policy() {
+    let controller_id = AnimationControllerId(902);
+    let clip = ClipDef {
+        cols: 2,
+        fps: 1.0,
+        looping: true,
+        ..Default::default()
+    };
+    let animation = Animation {
+        clips: HashMap::from([(ClipId::Idle, clip.clone()), (ClipId::Run, clip)]),
+        current: Some(ClipId::Run),
+        controller: Some(controller_id),
+        controller_runtime: Some(AnimationControllerRuntime {
+            controller_id,
+            state: AnimationStateId(1),
+            playback: ControllerPlayback::Once,
+        }),
+        controller_override: true,
+        ..Default::default()
+    };
+
+    let (animation, _) = advance_test_animation(animation, 3.0);
+
+    assert!(!animation.states.get(&ClipId::Run).is_some_and(|state| state.finished));
+}
+
 #[test]
 fn clip_names_drive_asset_filenames_and_import_mapping() {
     use super::clip_id_helpers::{clip_id_from_name, json_filename, sprite_filename};
@@ -100,4 +240,41 @@ fn generated_animations_lua_uses_canonical_clip_names() {
     }
 
     assert_eq!(lua.matches("    MyClip = \"My Clip\",").count(), 1);
+}
+
+#[test]
+fn animation_entities_for_room_include_player_only_when_a_proxy_is_present() {
+    let mut ecs = Ecs::default();
+    let room_id = RoomId(7);
+    let other_room_id = RoomId(8);
+    let room_entity = ecs
+        .create_entity()
+        .with_current_room(room_id)
+        .finish();
+    let room_proxy = ecs
+        .create_entity()
+        .with(PlayerProxy)
+        .with_current_room(room_id)
+        .finish();
+    let player = ecs
+        .create_entity()
+        .with(Player)
+        .with_current_room(other_room_id)
+        .finish();
+    let other_room_proxy = ecs
+        .create_entity()
+        .with(PlayerProxy)
+        .with_current_room(other_room_id)
+        .finish();
+    let other_room_entity = ecs
+        .create_entity()
+        .with_current_room(other_room_id)
+        .finish();
+
+    assert_eq!(
+        animation_entities_for_room(&ecs, room_id),
+        HashSet::from([room_entity, room_proxy, player])
+    );
+    assert!(!animation_entities_for_room(&ecs, room_id).contains(&other_room_proxy));
+    assert!(!animation_entities_for_room(&ecs, room_id).contains(&other_room_entity));
 }

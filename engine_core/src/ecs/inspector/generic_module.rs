@@ -401,6 +401,16 @@ where
                         *pivot = selected;
                     }
                 }
+                (FieldValue::Enum(value), _) => {
+                    let value = value.serialized_variant().unwrap_or("<unsupported>");
+                    ctx.draw_text(
+                        value,
+                        widget_rect.x,
+                        widget_rect.y + 18.0,
+                        FONT_SIZE,
+                        colors::DEFAULT_TEXT_COLOR,
+                    );
+                }
             }
 
             y += widget_rect.h + SPACING;

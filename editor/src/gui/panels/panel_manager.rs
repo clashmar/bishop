@@ -24,6 +24,7 @@ pub enum PanelMode {
     World,
     Game,
     GameWorlds,
+    AnimationController,
     Menu,
 }
 
@@ -36,6 +37,7 @@ impl PanelMode {
                 | (PanelMode::World, EditorMode::World(_))
                 | (PanelMode::Room, EditorMode::Room(_))
                 | (PanelMode::Prefab, EditorMode::Prefab(_))
+                | (PanelMode::AnimationController, EditorMode::AnimationController(_))
                 | (PanelMode::Menu, EditorMode::Menu)
         )
     }
@@ -201,6 +203,7 @@ impl PanelManager {
                 PanelMode::World,
                 PanelMode::Room,
                 PanelMode::Prefab,
+                PanelMode::AnimationController,
                 PanelMode::Menu,
             ],
         );
@@ -217,6 +220,7 @@ impl PanelManager {
                 PanelMode::World,
                 PanelMode::Room,
                 PanelMode::Prefab,
+                PanelMode::AnimationController,
                 PanelMode::Menu,
             ],
         );
@@ -233,6 +237,7 @@ impl PanelManager {
                 PanelMode::World,
                 PanelMode::Room,
                 PanelMode::Prefab,
+                PanelMode::AnimationController,
                 PanelMode::Menu,
             ],
         );
@@ -308,6 +313,7 @@ fn panel_position_after_resize(rect: Rect) -> PanelPosition {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_core::animation::controller::AnimationControllerId;
     use engine_core::worlds::*;
     use engine_core::prefab::*;
     use crate::prefab::BLANK_PREFAB_ID;
@@ -328,6 +334,13 @@ mod tests {
     #[test]
     fn room_panels_match_room_editor_mode() {
         assert!(PanelMode::Room.matches(&EditorMode::Room(RoomId(3))));
+    }
+
+    #[test]
+    fn controller_workspace_panels_match_controller_editor_mode() {
+        assert!(PanelMode::AnimationController
+            .matches(&EditorMode::AnimationController(AnimationControllerId(4))));
+        assert!(!PanelMode::AnimationController.matches(&EditorMode::Room(RoomId(3))));
     }
 
     #[test]

@@ -7,7 +7,7 @@ pub(super) fn uses_prefab_context(mode: EditorMode) -> bool {
     matches!(mode, EditorMode::Prefab(_))
 }
 
-pub(super) fn with_scene_ctx<T>(
+pub(crate) fn with_scene_ctx<T>(
     editor: &mut Editor,
     mode: EditorMode,
     f: impl for<'a> FnOnce(&mut GameCtxMut<'a>) -> T,

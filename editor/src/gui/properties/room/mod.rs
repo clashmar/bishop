@@ -10,6 +10,7 @@ use engine_core::ui::{measure_text};
 use ::widgets::constants::layout;
 
 use crate::commands::room::{EditRoomTagsCmd, RenameRoomCmd};
+use crate::gui::field_layout::INSPECTOR_CONTENT_INSET;
 use crate::editor_global::push_command;
 use super::collapsible::CollapsiblePropertyModule;
 use super::PropertyModule;
@@ -172,12 +173,17 @@ impl InspectorContent for RoomProperties {
         let original_tags = room.tags.clone();
         let original_name = room.name.clone();
         let mut edited_room = room;
-        let mut y = rect.y + 10.0;
+        let mut y = rect.y + INSPECTOR_CONTENT_INSET;
         for module in &mut self.modules {
             module.set_input_blocked(blocked);
             if module.visible(&edited_room, game_ctx) {
                 let h = module.height();
-                let sub_rect = Rect::new(rect.x + 10.0, y, rect.w - 20.0, h);
+                let sub_rect = Rect::new(
+                    rect.x + INSPECTOR_CONTENT_INSET,
+                    y,
+                    rect.w - INSPECTOR_CONTENT_INSET * 2.0,
+                    h,
+                );
                 let previous_expansion = module.expansion_state();
                 module.draw(ctx, sub_rect, &mut edited_room, game_ctx, _insp_ctx);
                 if output.expanded_module_rect.is_none() {

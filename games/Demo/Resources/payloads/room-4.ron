@@ -28,4 +28,20 @@
     darkness: 0.0,
     ambient_color: (1.0, 1.0, 1.0, 1.0),
     exposure: 1.0,
+    directional_light: (
+        enabled: false,
+        direction: (1.0, 0.0),
+        settings: (
+            color: (1.0, 1.0, 1.0),
+            intensity: 1.0,
+            layer_scope: all_visible_layers,
+            style: pixel,
+            pixel_size: 1,
+        ),
+        shadow: (
+            softness: 0.0,
+            strength: 1.0,
+            fade_strength: 0.0,
+        ),
+    ),
 )

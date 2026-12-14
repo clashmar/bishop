@@ -11,6 +11,7 @@ pub(crate) enum BackRoute {
     ExitRoom,
     ExitMenu,
     ExitPrefab,
+    ExitAnimationController,
 }
 
 pub(crate) fn back_route_for_mode(mode: EditorMode) -> BackRoute {
@@ -21,6 +22,7 @@ pub(crate) fn back_route_for_mode(mode: EditorMode) -> BackRoute {
         EditorMode::Room(_) => BackRoute::ExitRoom,
         EditorMode::Menu => BackRoute::ExitMenu,
         EditorMode::Prefab(_) => BackRoute::ExitPrefab,
+        EditorMode::AnimationController(_) => BackRoute::ExitAnimationController,
     }
 }
 
@@ -41,6 +43,7 @@ impl Editor {
             }
             BackRoute::ExitMenu => self.exit_menu_mode(ctx),
             BackRoute::ExitPrefab => self.request_exit_prefab_mode(ctx),
+            BackRoute::ExitAnimationController => self.exit_animation_controller_mode(),
         }
     }
 
@@ -82,7 +85,7 @@ impl Editor {
                     );
                 }
             }
-            EditorMode::Prefab(_) | EditorMode::Menu => {}
+            EditorMode::Prefab(_) | EditorMode::Menu | EditorMode::AnimationController(_) => {}
         }
     }
 
@@ -126,6 +129,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_core::animation::controller::AnimationControllerId;
 
     #[test]
     fn back_route_maps_editor_modes_to_expected_navigation_paths() {
@@ -141,6 +145,10 @@ mod tests {
         assert_eq!(back_route_for_mode(EditorMode::Room(RoomId(1))), BackRoute::ExitRoom);
         assert_eq!(back_route_for_mode(EditorMode::Menu), BackRoute::ExitMenu);
         assert_eq!(back_route_for_mode(EditorMode::Prefab(PrefabId(7))), BackRoute::ExitPrefab);
+        assert_eq!(
+            back_route_for_mode(EditorMode::AnimationController(AnimationControllerId(3))),
+            BackRoute::ExitAnimationController
+        );
     }
 
     #[test]

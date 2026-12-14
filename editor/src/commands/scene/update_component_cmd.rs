@@ -3,6 +3,7 @@ use crate::commands::editor_command_manager::EditorCommand;
 use crate::commands::scene::context::with_scene_ctx;
 use crate::prefab::instance_sync::sync_prefab_overrides_for_entity;
 use crate::with_editor;
+use engine_core::animation::controller::{AnimationControllerId, AnimationControllerRuntime};
 use engine_core::animation::ClipId;
 use engine_core::ecs::*;
 use std::any::Any;
@@ -16,6 +17,9 @@ pub enum ComponentTransientState {
     Animation {
         current: Option<ClipId>,
         sprite_cache: HashMap<ClipId, SpriteId>,
+        controller: Option<AnimationControllerId>,
+        controller_runtime: Option<AnimationControllerRuntime>,
+        controller_override: bool,
     },
     AudioSource {
         current: Option<SoundGroupId>,
@@ -33,6 +37,9 @@ pub fn capture_component_transient_state(
             .map(|animation| ComponentTransientState::Animation {
                 current: animation.current.clone(),
                 sprite_cache: animation.sprite_cache.clone(),
+                controller: animation.controller,
+                controller_runtime: animation.controller_runtime,
+                controller_override: animation.controller_override,
             })
             .unwrap_or_default();
     }
@@ -63,6 +70,9 @@ pub fn restore_component_transient_state(
         let ComponentTransientState::Animation {
             current,
             sprite_cache,
+            controller,
+            controller_runtime,
+            controller_override,
         } = transient_state
         else {
             return;
@@ -78,6 +88,13 @@ pub fn restore_component_transient_state(
             })
             .map(|(clip_id, sprite_id)| (clip_id.clone(), *sprite_id))
             .collect();
+        if animation.controller == *controller {
+            animation.controller_runtime = *controller_runtime;
+            animation.controller_override = *controller_override;
+        } else {
+            animation.controller_runtime = None;
+            animation.controller_override = false;
+        }
         return;
     }
 
@@ -140,7 +157,7 @@ impl UpdateComponentCmd {
         }
     }
 
-    fn apply(
+    pub(crate) fn apply(
         entity: Entity,
         mode: EditorMode,
         type_name: &'static str,
@@ -239,8 +256,11 @@ impl EditorCommand for UpdateComponentCmd {
 #[cfg(test)]
 mod tests {
     use engine_core::animation::ClipDef;
+    use engine_core::animation::controller::{
+        AnimationControllerId, AnimationControllerRuntime, AnimationStateId, ControllerPlayback,
+    };
 
-use super::*;
+    use super::*;
 
     #[test]
     fn skips_reapply_when_component_snapshot_is_identical() {
@@ -357,4 +377,45 @@ use super::*;
         assert_eq!(restored.sprite_cache.get(&ClipId::Idle), Some(&SpriteId(5)));
         assert!(!restored.sprite_cache.contains_key(&ClipId::Run));
     }
+
+    fn animation_with_controller_state(controller_id: AnimationControllerId) -> Animation {
+        Animation {
+            controller: Some(controller_id),
+            controller_runtime: Some(AnimationControllerRuntime {
+                controller_id,
+                state: AnimationStateId(7),
+                playback: ControllerPlayback::Once,
+            }),
+            controller_override: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn animation_transient_state_preserves_controller_state_for_unchanged_configuration() {
+        let controller_id = AnimationControllerId(51);
+        let animation = animation_with_controller_state(controller_id);
+        let snapshot = capture_component_transient_state(Animation::TYPE_NAME, &animation);
+        let mut restored = animation_with_controller_state(controller_id);
+        restored.controller_runtime = None;
+        restored.controller_override = false;
+
+        restore_component_transient_state(Animation::TYPE_NAME, &mut restored, &snapshot);
+
+        assert_eq!(restored.controller_runtime, animation.controller_runtime);
+        assert_eq!(restored.controller_override, animation.controller_override);
+    }
+
+    #[test]
+    fn animation_transient_state_clears_controller_state_when_controller_changes() {
+        let animation = animation_with_controller_state(AnimationControllerId(52));
+        let snapshot = capture_component_transient_state(Animation::TYPE_NAME, &animation);
+        let mut restored = animation_with_controller_state(AnimationControllerId(53));
+
+        restore_component_transient_state(Animation::TYPE_NAME, &mut restored, &snapshot);
+
+        assert_eq!(restored.controller_runtime, None);
+        assert!(!restored.controller_override);
+    }
+
 }

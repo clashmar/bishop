@@ -6,6 +6,7 @@ use engine_core::theme::with_theme;
 use std::cell::RefCell;
 use std::thread::LocalKey;
 
+pub mod animation_controller_create;
 pub mod confirm;
 pub mod delete_prefab;
 pub mod delete_tile_set;

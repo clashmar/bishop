@@ -1,12 +1,11 @@
 use super::PropertyModule;
+use crate::gui::field_layout::COLLAPSIBLE_CONTENT_INSET;
 use crate::shared::scene_ui::inspector::{InspectorContext, InspectorHostAction};
 use bishop::prelude::*;
 use engine_core::ecs::inspector::collapsible_header::CollapsibleHeader;
 use engine_core::ecs::inspector::layout::InspectorBodyLayout;
 use engine_core::game::GameCtxMut;
 use std::marker::PhantomData;
-
-pub(crate) const COLLAPSIBLE_CONTENT_INSET: f32 = 4.0;
 
 /// Collapsible wrapper for a `PropertyModule<T>`.
 pub struct CollapsiblePropertyModule<T, M: PropertyModule<T>> {

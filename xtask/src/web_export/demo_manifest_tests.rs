@@ -1,6 +1,7 @@
 use engine_core::storage::web::game_bundle::{WebGameBundle, WEB_GAME_MANIFEST_FILE};
 use engine_core::storage::web::game_export::{collect_game_resources, stage_web_game_resources};
-use engine_core::constants::paths;
+use engine_core::animation::controller::AnimationControllerId;
+use engine_core::constants::{extensions, paths};
 use engine_core::ecs::{SpriteId, TomlId};
 use engine_core::game::Game;
 use engine_core::storage::{ResourceKey, load_full_game_from_folder, room_payload_path, save_game_to_folder, world_descriptor_path};
@@ -71,6 +72,34 @@ fn export_when_declared_room_payload_is_missing_reports_path() {
 
     let error = collect_game_resources(root.path()).unwrap_err();
     assert!(error.contains(&payload.display().to_string()), "{error}");
+}
+
+#[test]
+fn export_when_animation_controller_is_registered_collects_its_asset_file(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempDir::new()?;
+    one_room_export_tree(root.path(), false);
+
+    let mut game = load_full_game_from_folder(root.path())?;
+    let controller_path = Path::new("controller").with_extension(extensions::ANIMATOR);
+    game.asset_registry
+        .register_asset_relative_path(AnimationControllerId(12), &controller_path)?;
+    save_game_to_folder(&game, root.path())?;
+
+    let controller_file = root
+        .path()
+        .join(paths::ANIMATION_CONTROLLERS_FOLDER)
+        .join(&controller_path);
+    fs::create_dir_all(controller_file.parent().ok_or("controller has no parent")?)?;
+    fs::write(&controller_file, b"controller")?;
+
+    let manifest = collect_game_resources(root.path())
+        .expect("registered controller files should be collected");
+    let relative_path = controller_file.strip_prefix(root.path())?;
+    let controller_key = ResourceKey::from_native(relative_path)?;
+
+    assert!(manifest.files.iter().any(|entry| entry.path == controller_key));
+    Ok(())
 }
 
 #[test]

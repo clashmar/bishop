@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-const RESOURCE_DIRS: [&str; 10] = [
+const RESOURCE_DIRS: [&str; 11] = [
     paths::WORLDS_FOLDER,
     paths::PAYLOADS_FOLDER,
     paths::ASSETS_FOLDER,
@@ -19,6 +19,7 @@ const RESOURCE_DIRS: [&str; 10] = [
     paths::THEMES_FOLDER,
     paths::AUDIO_FOLDER,
     paths::FONTS_FOLDER,
+    paths::ANIMATION_CONTROLLERS_FOLDER,
 ];
 const ROOT_FILES: [&str; 4] = [
     paths::GAME_RON,
@@ -161,7 +162,8 @@ fn collect_directory(root: &Path, directory: &Path, files: &mut BTreeMap<Resourc
 fn portable_extension(path: &Path) -> bool {
     matches!(path.extension().and_then(|extension| extension.to_str()),
         Some(extensions::PNG | extensions::LUA | extensions::WAV | extensions::TOML
-            | extensions::RON | extensions::PREFAB | extensions::JSON | extensions::TTF | extensions::OTF))
+            | extensions::RON | extensions::PREFAB | extensions::JSON | extensions::TTF | extensions::OTF
+            | extensions::ANIMATOR))
 }
 
 fn collect_file(root: &Path, path: &Path, files: &mut BTreeMap<ResourceKey, usize>) -> Result<(), String> {

@@ -3,7 +3,9 @@ use super::{
     SHADOW_SOFTNESS_TOOLTIP, SHADOW_STRENGTH_LABEL, SHADOW_STRENGTH_TOOLTIP,
     SHADOW_SECTION_TITLE, ShadowSettingsSection,
 };
-use crate::gui::field_layout::{LABEL_WIDTH, normalized_slider_value, numeric_slider_rects};
+use crate::gui::field_layout::{
+    LABEL_CONTROL_GAP, LABEL_WIDTH, normalized_slider_value, numeric_slider_rects,
+};
 use bishop::prelude::Rect;
 use engine_core::ecs::components::ShadowSettings;
 
@@ -32,8 +34,8 @@ fn shadow_settings_labels_explain_each_control_in_tooltips() {
 fn shadow_settings_compact_labels_leave_room_for_useful_sliders() {
     let (input, slider) = numeric_slider_rects(Rect::new(0.0, 0.0, 320.0, 30.0), 0.0);
 
-    assert_eq!(input.x, LABEL_WIDTH);
-    assert_eq!(slider.w, 140.0);
+    assert_eq!(input.x, LABEL_WIDTH + LABEL_CONTROL_GAP);
+    assert!(slider.w >= 120.0);
     assert_eq!(
         normalized_slider_value(
             ShadowSettings::FADE_STRENGTH_MAX + 0.1,

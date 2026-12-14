@@ -21,7 +21,7 @@ mod tests;
 const TITLE: &str = "Interactable";
 const TOP_PADDING: f32 = layout::WIDGET_SPACING;
 const BOTTOM_GUTTER: f32 = 10.0;
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 const GAP: f32 = layout::WIDGET_SPACING;
 const LABEL_Y_OFFSET: f32 = 20.0;
 const COLON_GAP: f32 = 8.0;

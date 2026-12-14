@@ -4,10 +4,13 @@ use widgets::{
     constants::{colors, layout},
 };
 
-pub(crate) const FIELD_HEIGHT: f32 = 30.0;
-pub(crate) const FIELD_GAP: f32 = layout::WIDGET_SPACING;
+pub(crate) const INSPECTOR_CONTENT_INSET: f32 = layout::INSPECTOR_CONTENT_INSET;
+pub(crate) const COLLAPSIBLE_CONTENT_INSET: f32 = layout::INSPECTOR_COLLAPSIBLE_CONTENT_INSET;
+pub(crate) const FIELD_HEIGHT: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
+pub(crate) const FIELD_GAP: f32 = layout::INSPECTOR_FIELD_ROW_GAP;
+pub(crate) const LABEL_CONTROL_GAP: f32 = layout::INSPECTOR_LABEL_CONTROL_GAP;
 pub(crate) const LABEL_WIDTH: f32 = 100.0;
-pub(crate) const LABEL_Y_OFFSET: f32 = 20.0;
+pub(crate) const LABEL_Y_OFFSET: f32 = layout::INSPECTOR_LABEL_BASELINE_OFFSET;
 pub(crate) const NUMERIC_INPUT_WIDTH: f32 = 72.0;
 pub(crate) const NUMERIC_SLIDER_GAP: f32 = 8.0;
 pub(crate) const TOP_PADDING: f32 = layout::WIDGET_SPACING;
@@ -28,7 +31,9 @@ pub(crate) fn field_rect(rect: Rect, y: f32) -> Rect {
 }
 
 pub(crate) fn field_rect_with_label_width(rect: Rect, y: f32, label_width: f32) -> Rect {
-    Rect::new(rect.x + label_width, y, rect.w - label_width, FIELD_HEIGHT)
+    let field_x = rect.x + label_width + LABEL_CONTROL_GAP;
+    let field_width = (rect.w - label_width - LABEL_CONTROL_GAP).max(0.0);
+    Rect::new(field_x, y, field_width, FIELD_HEIGHT)
 }
 
 pub(crate) fn numeric_slider_rects(rect: Rect, y: f32) -> (Rect, Rect) {
@@ -245,15 +250,27 @@ pub(crate) fn normalized_slider_value(
 
 #[cfg(test)]
 mod tests {
-    use super::{numeric_slider_rects, numeric_slider_rects_with_label_width, normalized_slider_value};
+    use super::{
+        LABEL_CONTROL_GAP, NUMERIC_INPUT_WIDTH, NUMERIC_SLIDER_GAP, LABEL_WIDTH,
+        numeric_slider_rects, numeric_slider_rects_with_label_width, normalized_slider_value,
+    };
     use bishop::prelude::Rect;
 
     #[test]
     fn numeric_slider_rects_keep_a_compact_input_and_use_remaining_width() {
         let (input, slider) = numeric_slider_rects(Rect::new(10.0, 20.0, 300.0, 30.0), 45.0);
 
-        assert_eq!(input, Rect::new(110.0, 45.0, 72.0, 30.0));
-        assert_eq!(slider, Rect::new(190.0, 45.0, 120.0, 30.0));
+        let field_x = 10.0 + LABEL_WIDTH + LABEL_CONTROL_GAP;
+        assert_eq!(input, Rect::new(field_x, 45.0, NUMERIC_INPUT_WIDTH, 30.0));
+        assert_eq!(
+            slider,
+            Rect::new(
+                field_x + NUMERIC_INPUT_WIDTH + NUMERIC_SLIDER_GAP,
+                45.0,
+                300.0 - LABEL_WIDTH - LABEL_CONTROL_GAP - NUMERIC_INPUT_WIDTH - NUMERIC_SLIDER_GAP,
+                30.0,
+            ),
+        );
     }
 
     #[test]
@@ -264,8 +281,17 @@ mod tests {
             140.0,
         );
 
-        assert_eq!(input, Rect::new(150.0, 45.0, 72.0, 30.0));
-        assert_eq!(slider, Rect::new(230.0, 45.0, 80.0, 30.0));
+        let field_x = 10.0 + 140.0 + LABEL_CONTROL_GAP;
+        assert_eq!(input, Rect::new(field_x, 45.0, NUMERIC_INPUT_WIDTH, 30.0));
+        assert_eq!(
+            slider,
+            Rect::new(
+                field_x + NUMERIC_INPUT_WIDTH + NUMERIC_SLIDER_GAP,
+                45.0,
+                300.0 - 140.0 - LABEL_CONTROL_GAP - NUMERIC_INPUT_WIDTH - NUMERIC_SLIDER_GAP,
+                30.0,
+            ),
+        );
     }
 
     #[test]

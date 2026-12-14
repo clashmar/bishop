@@ -1,4 +1,5 @@
 use crate::ecs::component::Component;
+use crate::ecs::reflect_field::{ConditionFieldDescriptor, ConditionFieldValue};
 use crate::ecs::components::{
     Animation,
     Cover,
@@ -50,6 +51,13 @@ pub trait LuaSchema {
     fn lua_schema() -> &'static [(&'static str, &'static str)];
 }
 
+/// Reads one reflected field from an entity without cloning its component.
+pub type ConditionFieldReader =
+    for<'a> fn(&'a Ecs, Entity, &str) -> Option<ConditionFieldValue<'a>>;
+
+/// Returns the static condition-field schema for a reflected component.
+pub type ConditionFieldSchema = fn() -> &'static [ConditionFieldDescriptor];
+
 /// One entry for a concrete component type.
 pub struct ComponentRegistry {
     /// Human‑readable identifier that will appear in the save file.
@@ -99,6 +107,10 @@ pub struct ComponentRegistry {
     pub guarded: bool,
     /// Type names of all components this component depends on.
     pub deps: &'static [&'static str],
+    /// Reads supported condition fields without cloning the component.
+    pub condition_field: Option<ConditionFieldReader>,
+    /// Returns the supported condition-field schema when reflection is enabled.
+    pub condition_fields: Option<ConditionFieldSchema>,
 }
 
 /// Factory that works for any component that implements `Component + Default`.
@@ -259,6 +271,8 @@ mod tests {
             on_remove: noop_on_remove,
             guarded: false,
             deps: &[],
+            condition_field: None,
+            condition_fields: None,
         };
         // Verify noops don't panic
         let mut val: Box<dyn Any> = Box::new(42u32);

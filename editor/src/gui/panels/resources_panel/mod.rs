@@ -508,10 +508,14 @@ impl PanelDefinition for ResourcesPanel {
                     // skip normal click handling during drag
                 } else if ctx.is_mouse_button_double_clicked(MouseButton::Left) {
                     if let Some(path) = self.handle_primary_click_on_entry(i, false, true) {
-                        if let ResourceOpenResult::PrefabTransition(prefab_id) =
-                            open_resource(&path, editor)
-                        {
-                            editor.enter_prefab_transition(ctx, prefab_id);
+                        match open_resource(&path, editor) {
+                            ResourceOpenResult::PrefabTransition(prefab_id) => {
+                                editor.enter_prefab_transition(ctx, prefab_id);
+                            }
+                            ResourceOpenResult::AnimationControllerTransition(controller_id) => {
+                                let _ = editor.open_animation_controller(controller_id);
+                            }
+                            ResourceOpenResult::Handled => {}
                         }
                     } else if is_dir_like {
                         widgets::consume_click();

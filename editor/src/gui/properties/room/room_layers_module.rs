@@ -22,7 +22,7 @@ use std::cell::Cell;
 use widgets::constants::{colors, layout};
 use widgets::{Button, Dropdown, InputCommit, NumberInput, WidgetId};
 
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 const GAP: f32 = layout::WIDGET_SPACING;
 const ICON_BUTTON_SIZE: f32 = ROW_H;
 const WARNING_TOP_GAP: f32 = 8.0;

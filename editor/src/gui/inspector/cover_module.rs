@@ -16,7 +16,7 @@ use widgets::{Dropdown, InputCommit, NumberInput, Widget, WidgetId};
 const TITLE: &str = "Cover";
 const BODY_TOP_PADDING: f32 = layout::WIDGET_SPACING;
 const BODY_BOTTOM_GUTTER: f32 = 10.0;
-const ROW_HEIGHT: f32 = 30.0;
+const ROW_HEIGHT: f32 = layout::INSPECTOR_FIELD_ROW_HEIGHT;
 const FIELD_GAP: f32 = layout::WIDGET_SPACING;
 const LABEL_Y_OFFSET: f32 = 20.0;
 

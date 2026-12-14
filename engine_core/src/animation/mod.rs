@@ -1,4 +1,5 @@
 pub mod clips;
+pub mod controller;
 pub mod animation_system;
 pub mod aseprite_import;
 pub mod aseprite_collider_import;

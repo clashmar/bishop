@@ -1,5 +1,9 @@
 // ecs_component/src/lib.rs
 extern crate proc_macro;
+
+mod lua_field;
+mod reflect_support;
+
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::parse::Parse;
@@ -21,6 +25,7 @@ struct EcsComponentArgs {
     on_insert: Option<syn::Ident>,
     on_remove: Option<syn::Ident>,
     guarded: bool,
+    condition_reflection: bool,
 }
 
 impl Parse for EcsComponentArgs {
@@ -32,6 +37,7 @@ impl Parse for EcsComponentArgs {
         let mut on_insert = None;
         let mut on_remove = None;
         let mut guarded = false;
+        let mut condition_reflection = false;
 
         while !input.is_empty() {
             let ident: syn::Ident = input.parse()?;
@@ -39,6 +45,8 @@ impl Parse for EcsComponentArgs {
             // guarded is a flag without a value
             if ident == "guarded" {
                 guarded = true;
+            } else if ident == "condition_reflection" {
+                condition_reflection = true;
             } else if ident == "on_insert" {
                 // on_insert requires a value
                 let _eq: Token![=] = input.parse()?;
@@ -66,7 +74,7 @@ impl Parse for EcsComponentArgs {
                 } else {
                     return Err(syn::Error::new(
                         ident.span(),
-                        "Expected 'deps', 'post_create', 'post_remove', 'lua_api', 'on_insert', 'on_remove', or 'guarded'",
+                        "Expected 'deps', 'post_create', 'post_remove', 'lua_api', 'on_insert', 'on_remove', 'guarded', or 'condition_reflection'",
                     ));
                 }
             }
@@ -84,11 +92,13 @@ impl Parse for EcsComponentArgs {
             on_insert,
             on_remove,
             guarded,
+            condition_reflection,
         })
     }
 }
 
-/// `#[ecs_component]` – generates Component impl, LuaSchema, and registry submission
+/// `#[ecs_component]` – generates Component impl, LuaSchema, and registry submission.
+/// Named fields marked `#[ecs_component(skip_lua)]` are omitted from Lua conversion/schema and default on Lua updates.
 #[proc_macro_attribute]
 pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     let args = if args.is_empty() {
@@ -100,12 +110,15 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
             on_insert: None,
             on_remove: None,
             guarded: false,
+            condition_reflection: false,
         }
     } else {
         parse_macro_input!(args as EcsComponentArgs)
     };
 
     let input = parse_macro_input!(input as DeriveInput);
+    let (condition_field, condition_fields) =
+        reflect_support::callbacks(&input.ident, args.condition_reflection);
     let name = &input.ident;
     let vis = &input.vis;
     let attrs = &input.attrs;
@@ -125,6 +138,10 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     };
 
     let fields = &struct_data.fields;
+    let lua_field_options = match lua_field::LuaFieldOptions::parse(fields) {
+        Ok(options) => options,
+        Err(error) => return error.to_compile_error().into(),
+    };
     let deps = &args.deps;
     let lua_api = args.lua_api;
     let guarded = args.guarded;
@@ -133,7 +150,7 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     let struct_def = match fields {
         Fields::Named(named) => {
             let fields = named.named.iter().map(|field| {
-                let field_attrs = &field.attrs;
+                let field_attrs = lua_field::retained_field_attributes(field);
                 let field_vis = &field.vis;
                 let field_ident = &field.ident;
                 let field_ty = &field.ty;
@@ -178,7 +195,7 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     };
 
     // Generate LuaSchema implementation
-    let lua_schema = generate_lua_schema(fields);
+    let lua_schema = generate_lua_schema(fields, &lua_field_options);
 
     // Generate factory with dependencies
     let factory_deps: Vec<_> = deps
@@ -267,8 +284,8 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
-    let to_lua_impl = generate_to_lua_impl(fields, name);
-    let from_lua_impl = generate_from_lua_impl(fields, name);
+    let to_lua_impl = generate_to_lua_impl(fields, name, &lua_field_options);
+    let from_lua_impl = generate_from_lua_impl(fields, name, &lua_field_options);
 
     let expanded = quote! {
         #struct_def
@@ -413,6 +430,8 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
                 on_remove: #on_remove_fn,
                 guarded: #guarded,
                 deps: &[#(<#deps>::TYPE_NAME),*],
+                condition_field: #condition_field,
+                condition_fields: #condition_fields,
             }
         }
     };
@@ -420,11 +439,18 @@ pub fn ecs_component(args: TokenStream, input: TokenStream) -> TokenStream {
     TokenStream::from(expanded)
 }
 
-fn generate_lua_schema(fields: &Fields) -> proc_macro2::TokenStream {
+fn generate_lua_schema(
+    fields: &Fields,
+    lua_field_options: &lua_field::LuaFieldOptions,
+) -> proc_macro2::TokenStream {
     match fields {
         // Normal struct { a: T, b: U }
         Fields::Named(named) => {
-            let field_schemas = named.named.iter().map(|f| {
+            let field_schemas = named
+                .named
+                .iter()
+                .filter(|field| !lua_field_options.skips(field))
+                .map(|f| {
                 let name = f.ident.as_ref().unwrap().to_string();
                 let ty = &f.ty;
                 let lua_type = rust_type_to_lua(ty);
@@ -545,10 +571,18 @@ fn rust_alias_type_to_lua(ty: &Type) -> String {
     }
 }
 
-fn generate_to_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::TokenStream {
+fn generate_to_lua_impl(
+    fields: &Fields,
+    name: &syn::Ident,
+    lua_field_options: &lua_field::LuaFieldOptions,
+) -> proc_macro2::TokenStream {
     match fields {
         Fields::Named(named) => {
-            let setters = named.named.iter().map(|field| {
+            let setters = named
+                .named
+                .iter()
+                .filter(|field| !lua_field_options.skips(field))
+                .map(|field| {
                 let field_ident = field.ident.as_ref().expect("named field");
                 let field_name = field_ident.to_string();
                 let field_ty = &field.ty;
@@ -594,7 +628,11 @@ fn generate_to_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::Toke
     }
 }
 
-fn generate_from_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::TokenStream {
+fn generate_from_lua_impl(
+    fields: &Fields,
+    name: &syn::Ident,
+    lua_field_options: &lua_field::LuaFieldOptions,
+) -> proc_macro2::TokenStream {
     match fields {
         Fields::Named(named) => {
             let initializers = named.named.iter().map(|field| {
@@ -602,7 +640,11 @@ fn generate_from_lua_impl(fields: &Fields, name: &syn::Ident) -> proc_macro2::To
                 let field_name = field_ident.to_string();
                 let field_ty = &field.ty;
 
-                if is_vec2_type(field_ty) {
+                if lua_field_options.skips(field) {
+                    quote! {
+                        #field_ident: Default::default()
+                    }
+                } else if is_vec2_type(field_ty) {
                     quote! {
                         #field_ident: {
                             let value = table.get::<mlua::Table>(#field_name)?;
