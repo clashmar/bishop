@@ -116,7 +116,6 @@ pub(crate) fn focus_changed(active: bool) {
 }
 
 unsafe extern "C" {
-    fn emscripten_get_now() -> f64;
     fn emscripten_set_main_loop_arg(
         callback: extern "C" fn(*mut c_void),
         arg: *mut c_void,
@@ -138,22 +137,22 @@ pub(crate) fn start() {
 
 #[cfg(feature = "renderer-proof")]
 extern "C" fn frame(_unused: *mut c_void) {
-    crate::renderer_proof::frame(unsafe { emscripten_get_now() });
+    crate::renderer_proof::frame(crate::emscripten::now_ms());
 }
 
 #[cfg(all(not(feature = "renderer-proof"), feature = "demo-checkpoint", not(feature = "player")))]
 extern "C" fn frame(_unused: *mut c_void) {
-    crate::browser_demo::frame(unsafe { emscripten_get_now() });
+    crate::browser_demo::frame(crate::emscripten::now_ms());
 }
 
 #[cfg(all(not(feature = "renderer-proof"), feature = "player"))]
 extern "C" fn frame(_unused: *mut c_void) {
-    crate::browser_player::frame(unsafe { emscripten_get_now() });
+    crate::browser_player::frame(crate::emscripten::now_ms());
 }
 
 #[cfg(not(any(feature = "renderer-proof", feature = "demo-checkpoint", feature = "player")))]
 extern "C" fn frame(_unused: *mut c_void) {
-    let now_ms = unsafe { emscripten_get_now() };
+    let now_ms = crate::emscripten::now_ms();
     let drawn = RUNTIME.with(|cell| {
         let mut runtime = cell.borrow_mut();
         if !runtime.active {

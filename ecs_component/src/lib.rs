@@ -497,6 +497,9 @@ fn generate_lua_schema(
     }
 }
 
+const LIGHT_SETTINGS_TYPE: &str = "LightSettings";
+const SHADOW_SETTINGS_TYPE: &str = "ShadowSettings";
+
 fn rust_type_to_lua(ty: &Type) -> &'static str {
     match ty {
         syn::Type::Path(p)
@@ -531,7 +534,11 @@ fn rust_type_to_lua(ty: &Type) -> &'static str {
         // Id types RoomId, SpriteId, etc.
         syn::Type::Path(p) => {
             let ident = p.path.segments.last().unwrap().ident.to_string();
-            if ident.ends_with("Id") {
+            if ident == LIGHT_SETTINGS_TYPE {
+                LIGHT_SETTINGS_TYPE
+            } else if ident == SHADOW_SETTINGS_TYPE {
+                SHADOW_SETTINGS_TYPE
+            } else if ident.ends_with("Id") {
                 "number"
             } else {
                 "table"

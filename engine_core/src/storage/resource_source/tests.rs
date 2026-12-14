@@ -2,7 +2,7 @@ use super::ResourceSource;
 use crate::audio::AudioManager;
 use crate::audio::test_utils::TestBackend;
 use crate::constants::paths;
-use crate::ecs::SpriteId;
+use crate::ecs::{Solid, SpriteId};
 use crate::game::Game;
 use crate::hydration::{HydrationDriver, ResidencyKey, ScopeKey};
 use crate::input::{InputActionId, InputActionMap, InputBinding, InputSource};
@@ -11,6 +11,8 @@ use crate::storage::{
     hydrate_current_payloads_from_source, load_full_game_from_folder, load_game_shell_from_source,
     room_payload_path, save_game_to_folder, world_descriptor_path,
 };
+use crate::tiles::test_utils::two_column_grid_source;
+use crate::tiles::{TileDef, TileGrid, tile_definition_component_snapshot};
 use crate::worlds::{Room, RoomId, World, WorldId};
 use bishop::KeyCode;
 use mlua::Lua;
@@ -84,6 +86,97 @@ fn split_bytes(
     }).collect();
     entries.sort_by(|left, right| left.path.cmp(&right.path));
     (ResourceManifest { files: entries }, files)
+}
+
+#[test]
+fn tile_source_when_saved_and_loaded_from_resource_source_then_metadata_and_registry_ids_persist() {
+    let Ok(root) = TempDir::new() else {
+        panic!("test folder should be created");
+    };
+    let (world_id, room_id, _) = saved_one_room_game(root.path());
+    let Ok(mut game) = load_full_game_from_folder(root.path()) else {
+        panic!("saved game should load");
+    };
+    let grid = TileGrid {
+        tile_width: 8,
+        tile_height: 8,
+        margin_x: 0,
+        margin_y: 0,
+        spacing_x: 0,
+        spacing_y: 0,
+    };
+    let Ok(set_id) = game
+        .tile_registry
+        .create_grid_set("Ground".to_string(), SpriteId(3), grid, 16, 16)
+    else {
+        panic!("valid grid set should be created");
+    };
+    let Some(tile_ids) = game
+        .tile_registry
+        .get_set(set_id)
+        .map(|set| set.tile_ids.clone())
+    else {
+        panic!("created tile set should exist");
+    };
+    let source = match two_column_grid_source(grid, &tile_ids) {
+        Ok(source) => source,
+        Err(error) => panic!("test source path should be valid: {error}"),
+    };
+    let Ok(previous_source) = game.tile_registry.replace_set_source(set_id, Some(source.clone())) else {
+        panic!("created tile set should accept source metadata");
+    };
+    assert!(previous_source.is_none());
+    game.tile_registry.replace(
+        tile_ids[1],
+        TileDef {
+            sprite_id: SpriteId(3),
+            components: vec![tile_definition_component_snapshot(Solid(true))],
+        },
+    );
+    if let Err(error) = save_game_to_folder(&game, root.path()) {
+        panic!("game with source metadata should save: {error}");
+    }
+
+    let (manifest, files) = split_bytes(root.path(), world_id, room_id);
+    let Ok(bytes) = ResourceSource::from_prefetched(manifest, files) else {
+        panic!("saved resources should form a valid source");
+    };
+    let Ok(mut loaded) = load_game_shell_from_source(&bytes) else {
+        panic!("resource source should load a game shell");
+    };
+    if let Err(error) = hydrate_current_payloads_from_source(&bytes, &mut loaded) {
+        panic!("resource source should hydrate the game: {error}");
+    }
+    let Some(loaded_set) = loaded.tile_registry.get_set(set_id) else {
+        panic!("source-linked set should survive round-trip");
+    };
+
+    assert_eq!(loaded_set.source.as_ref(), Some(&source));
+    assert_eq!(loaded_set.tile_ids, tile_ids);
+    assert_eq!(loaded_set.region_for(tile_ids[3]), Some(crate::tiles::TileRegion {
+        x: 8,
+        y: 8,
+        width: 8,
+        height: 8,
+    }));
+    let Some(loaded_definition) = loaded.tile_registry.get(tile_ids[1]) else {
+        panic!("tile definition should survive round-trip");
+    };
+    assert_eq!(
+        loaded_definition.components,
+        vec![tile_definition_component_snapshot(Solid(true))],
+    );
+    let Ok(next_set_id) = loaded
+        .tile_registry
+        .create_grid_set("Water".to_string(), SpriteId(3), grid, 8, 8)
+    else {
+        panic!("next tile set should be created after loading");
+    };
+    assert_eq!(next_set_id.0, set_id.0 + 1);
+    let Some(next_set) = loaded.tile_registry.get_set(next_set_id) else {
+        panic!("next tile set should exist");
+    };
+    assert!(next_set.tile_ids[0].0 > tile_ids[3].0);
 }
 
 #[test]

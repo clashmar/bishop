@@ -2,6 +2,7 @@ use crate::constants::lighting;
 use crate::ecs::Entity;
 use crate::game::Game;
 use crate::worlds::room::{Room, RoomVariant};
+use crate::worlds::RoomDirectionalLight;
 use bishop::prelude::Color;
 use serde::{Deserialize, Serialize};
 use serde_with::{FromInto, serde_as};
@@ -21,6 +22,9 @@ pub struct RoomPayload {
     pub ambient_color: Color,
     /// Room exposure multiplier.
     pub exposure: f32,
+    /// Optional room-wide directional light.
+    #[serde(default)]
+    pub directional_light: RoomDirectionalLight,
 }
 
 impl Default for RoomPayload {
@@ -31,6 +35,7 @@ impl Default for RoomPayload {
             darkness: lighting::DEFAULT_ROOM_DARKNESS,
             ambient_color: lighting::DEFAULT_ROOM_AMBIENT_COLOR,
             exposure: lighting::DEFAULT_ROOM_EXPOSURE,
+            directional_light: RoomDirectionalLight::default(),
         }
     }
 }
@@ -46,6 +51,7 @@ impl RoomPayload {
             darkness: room.darkness,
             ambient_color: room.ambient_color,
             exposure: room.exposure,
+            directional_light: room.directional_light,
         }
     }
 
@@ -54,6 +60,7 @@ impl RoomPayload {
         room.darkness = self.darkness;
         room.ambient_color = self.ambient_color;
         room.exposure = self.exposure;
+        room.directional_light = self.directional_light;
     }
 
     pub fn clear(room: &mut Room) {
@@ -61,6 +68,7 @@ impl RoomPayload {
         room.darkness = lighting::DEFAULT_ROOM_DARKNESS;
         room.ambient_color = lighting::DEFAULT_ROOM_AMBIENT_COLOR;
         room.exposure = lighting::DEFAULT_ROOM_EXPOSURE;
+        room.directional_light = RoomDirectionalLight::default();
     }
 }
 
@@ -68,6 +76,30 @@ impl RoomPayload {
 mod tests {
     use super::*;
     use crate::worlds::RoomId;
+
+    #[test]
+    fn room_directional_settings_round_trip_and_old_payloads_default_disabled() {
+        let mut payload = RoomPayload::default();
+        payload.directional_light.enabled = true;
+        payload.directional_light.direction = bishop::prelude::Vec2::Y;
+        payload.directional_light.settings.intensity = 2.5;
+        payload.directional_light.settings.style = crate::ecs::LightStyle::Pixel;
+        payload.directional_light.settings.pixel_size = 4;
+        payload.directional_light.shadow.softness = 3.0;
+
+        let serialized = ron::to_string(&payload).unwrap();
+        let restored: RoomPayload = ron::from_str(&serialized).unwrap();
+        assert!(restored.directional_light.enabled);
+        assert_eq!(restored.directional_light.direction, bishop::prelude::Vec2::Y);
+        assert_eq!(restored.directional_light.settings.intensity, 2.5);
+        assert_eq!(restored.directional_light.settings.style, crate::ecs::LightStyle::Pixel);
+        assert_eq!(restored.directional_light.settings.pixel_size, 4);
+        assert_eq!(restored.directional_light.shadow.softness, 3.0);
+
+        let old_payload = "(variants: [], entities: [], darkness: 1.0, ambient_color: (1.0, 1.0, 1.0, 1.0), exposure: 1.0)";
+        let old_restored: RoomPayload = ron::from_str(old_payload).unwrap();
+        assert!(!old_restored.directional_light.enabled);
+    }
 
     #[test]
     fn default_payload_uses_neutral_ambient_settings() {
@@ -83,6 +115,10 @@ mod tests {
         room.darkness = 0.7;
         room.ambient_color = Color::new(0.3, 0.4, 0.5, 1.0);
         room.exposure = 1.8;
+        room.directional_light.enabled = true;
+        room.directional_light.direction = bishop::prelude::Vec2::Y;
+        room.directional_light.settings.intensity = 2.5;
+        room.directional_light.shadow.softness = 3.0;
         room
     }
 
@@ -98,6 +134,10 @@ mod tests {
         assert_eq!(restored.darkness, room.darkness);
         assert_eq!(restored.ambient_color, room.ambient_color);
         assert_eq!(restored.exposure, room.exposure);
+        assert_eq!(restored.directional_light.enabled, room.directional_light.enabled);
+        assert_eq!(restored.directional_light.direction, room.directional_light.direction);
+        assert_eq!(restored.directional_light.settings.intensity, room.directional_light.settings.intensity);
+        assert_eq!(restored.directional_light.shadow.softness, room.directional_light.shadow.softness);
     }
 
     #[test]
@@ -110,6 +150,7 @@ mod tests {
         assert_eq!(room.darkness, lighting::DEFAULT_ROOM_DARKNESS);
         assert_eq!(room.ambient_color, lighting::DEFAULT_ROOM_AMBIENT_COLOR);
         assert_eq!(room.exposure, lighting::DEFAULT_ROOM_EXPOSURE);
+        assert!(!room.directional_light.enabled);
     }
 
     #[test]

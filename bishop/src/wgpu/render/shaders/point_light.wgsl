@@ -6,6 +6,7 @@ struct PointLightUniforms {
     settings: vec4<f32>,
     resolution: vec4<f32>,
     pixel_grid_origin: vec4<f32>,
+    shadow: vec4<f32>,
 }
 
 @group(1) @binding(0)
@@ -47,12 +48,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let distance_to_light = distance(sample_position, params.center_radius_intensity.xy);
     let radius = params.center_radius_intensity.z;
+    if radius <= 0.0 || distance_to_light > radius {
+        return accumulated;
+    }
     let normalized = clamp(1.0 - distance_to_light / max(radius, 0.0001), 0.0, 1.0);
     let falloff = pow(normalized, max(params.settings.x, 0.0));
-    var visibility = 1.0;
-    if params.settings.w > 0.5 {
-        visibility = textureSampleLevel(t_occluders, s_occluders, in.uv, 0.0).a;
-    }
+    let visibility = filtered_visibility(
+        t_occluders,
+        s_occluders,
+        in.uv,
+        params.settings.w > 0.5,
+        params.shadow.x,
+        params.shadow.y,
+        params.resolution.xy,
+    );
     let direct_radiance = params.color.rgb
         * max(params.center_radius_intensity.w, 0.0)
         * falloff

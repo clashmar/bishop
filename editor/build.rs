@@ -87,7 +87,17 @@ fn generate_lua_components() {
         {}\n\
         ---@meta\n\
         ---@alias vec2 {{ x: number, y: number }}\n\
-        ---@alias vec3 {{ x: number, y: number, z: number }}\n\n",
+        ---@alias vec3 {{ x: number, y: number, z: number }}\n\n\
+        ---@alias LightingLayerScope \"owning_layer\"|\"all_visible_layers\"\n\
+        ---@alias LightStyle \"smooth\"|\"pixel\"\n\n\
+        ---@class LightSettings\n\
+        ---@field color number[]\n\
+        ---@field intensity number\n\
+        ---@field layer_scope LightingLayerScope\n\
+        ---@field style LightStyle\n\
+        ---@field pixel_size integer\n\n\
+        ---@class ShadowSettings\n\
+        ---@field softness number\n\n",
         lua_ownership::LUA_OWNER_SHARED_ENGINE,
     );
 

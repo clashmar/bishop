@@ -27,11 +27,24 @@ fn set_room_ambient_cmd_updates_all_settings_and_supports_undo_redo() {
         darkness: 0.2,
         color: Color::new(0.3, 0.4, 0.5, 1.0),
         exposure: 0.8,
+        directional_light: Default::default(),
     };
     let new_settings = RoomAmbientSettings {
         darkness: 0.65,
         color: Color::new(0.7, 0.6, 0.5, 1.0),
         exposure: 1.4,
+        directional_light: engine_core::worlds::RoomDirectionalLight {
+            enabled: true,
+            direction: Vec2::Y,
+            settings: engine_core::ecs::LightSettings {
+                intensity: 3.0,
+                ..Default::default()
+            },
+            shadow: engine_core::ecs::ShadowSettings {
+                softness: 2.0,
+                ..engine_core::ecs::ShadowSettings::default()
+            },
+        },
     };
 
     push_command(Box::new(SetRoomAmbientCmd::new(
@@ -77,4 +90,5 @@ fn assert_room_ambient(room: &Room, expected: RoomAmbientSettings) {
     assert_eq!(room.darkness, expected.darkness);
     assert_eq!(room.ambient_color, expected.color);
     assert_eq!(room.exposure, expected.exposure);
+    assert_eq!(room.directional_light, expected.directional_light);
 }

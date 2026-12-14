@@ -17,7 +17,6 @@ use crate::shared::scene_ui::inspector::{
 use bishop::prelude::*;
 use engine_core::game::GameCtxMut;
 use engine_core::ecs::*;
-use engine_core::tiles::TileDefId;
 use engine_core::worlds::RoomId;
 use engine_core::storage::editor_config;
 use widgets::{
@@ -33,8 +32,8 @@ pub struct Inspector {
     pub world: WorldProperties,
     pub world_overview: WorldOverviewProperties,
     pub room: RoomProperties,
-    pub tilemap: TilemapProperties,
-    pub animation_controller: AnimationControllerProperties,
+    pub(crate) tilemap: TilemapProperties,
+    pub(crate) animation_controller: AnimationControllerProperties,
     pub entity: Option<EntityInspector>,
     cycle_entities: Vec<Entity>,
     cycle_world_count: usize,
@@ -177,11 +176,6 @@ impl Inspector {
         matches!(self.active, ActivePane::Entity)
     }
 
-    /// Returns the active tile brush, if one is selected.
-    pub fn selected_tile_brush(&self) -> Option<TileDefId> {
-        self.tilemap.selected_brush_id()
-    }
-
     /// Moves the inspector target to the next cycle entity and returns it.
     pub(crate) fn cycle_selected_entity(&mut self, forward: bool) -> Option<Entity> {
         let current = self.selected_entity()?;
@@ -315,7 +309,7 @@ impl Inspector {
             ActivePane::Game | ActivePane::World | ActivePane::WorldOverview | ActivePane::Room => {
                 inspector::HEADER_HEIGHT
             }
-            ActivePane::Tilemap => 0.0,
+            ActivePane::Tilemap => inspector::HEADER_HEIGHT,
             ActivePane::AnimationController => {
                 InspectorContent::header_height(&self.animation_controller)
             }

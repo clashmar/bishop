@@ -1,9 +1,61 @@
-use crate::ecs::{Entity, Glow, PointLight, PointLightLayerScope, SpriteId};
+use crate::ecs::{
+    AreaLight, Entity, Glow, LightSettings, LightingLayerScope, PointLight,
+    ShadowSettings, SpotLight, SpriteId,
+};
 use crate::worlds::RoomLayer;
 use bishop::material::EmissionPassParams;
 use bishop::prelude::{Rect, Vec2, Vec3};
 
-pub(crate) type CollectedPointLight<'a> = (Entity, &'a PointLight, Vec2);
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CollectedLightSource<'a> {
+    Point {
+        light: &'a PointLight,
+        center: Vec2,
+    },
+    Spot {
+        light: &'a SpotLight,
+        origin: Vec2,
+        direction: Vec2,
+    },
+    Area {
+        light: &'a AreaLight,
+        center: Vec2,
+    },
+}
+
+impl CollectedLightSource<'_> {
+    fn sort_order(self) -> u8 {
+        match self {
+            Self::Point { .. } => 0,
+            Self::Spot { .. } => 1,
+            Self::Area { .. } => 2,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CollectedLight<'a> {
+    pub(crate) entity: Entity,
+    pub(crate) source: CollectedLightSource<'a>,
+}
+
+impl<'a> CollectedLight<'a> {
+    pub(crate) fn settings(self) -> &'a LightSettings {
+        match self.source {
+            CollectedLightSource::Point { light, .. } => &light.settings,
+            CollectedLightSource::Spot { light, .. } => &light.settings,
+            CollectedLightSource::Area { light, .. } => &light.settings,
+        }
+    }
+
+    pub(crate) fn shadow(self) -> ShadowSettings {
+        match self.source {
+            CollectedLightSource::Point { light, .. } => light.shadow,
+            CollectedLightSource::Spot { light, .. } => light.shadow,
+            CollectedLightSource::Area { light, .. } => light.shadow,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GlowVisual {
@@ -85,11 +137,12 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
 }
 
 /// Returns render-target grid spacing for a world-space pixel size.
-pub(crate) fn point_light_pixel_size_in_target(pixel_size: i32, world_to_target_scale: f32) -> f32 {
+pub(crate) fn light_pixel_size_in_target(pixel_size: i32, world_to_target_scale: f32) -> f32 {
     pixel_size.max(1) as f32 * finite_or(world_to_target_scale, 1.0).max(0.0)
 }
 
 /// Returns normalized radial falloff for a point light.
+#[cfg(test)]
 pub(crate) fn point_light_attenuation(distance: f32, radius: f32, exponent: f32) -> f32 {
     if !distance.is_finite() || !radius.is_finite() || radius <= 0.0 {
         return 0.0;
@@ -101,11 +154,11 @@ pub(crate) fn point_light_attenuation(distance: f32, radius: f32, exponent: f32)
         .powf(exponent)
 }
 
-/// Point lights collected for one room layer and depth group.
+/// Authored lights and Glow collected for one room layer and depth group.
 #[derive(Default)]
 pub(crate) struct RoomLayerLighting<'a> {
-    /// Point lights attached to entities in this layer and depth group.
-    pub(crate) point_lights: Vec<CollectedPointLight<'a>>,
+    /// Authored light sources attached to entities in this layer and depth group.
+    pub(crate) lights: Vec<CollectedLight<'a>>,
     /// Glow emitters attached to entities in this layer and depth group.
     pub(crate) glows: Vec<CollectedGlow<'a>>,
 }
@@ -118,11 +171,46 @@ impl<'a> RoomLayerLighting<'a> {
         light: &'a PointLight,
         interpolated_position: Vec2,
     ) {
-        self.point_lights.push((
+        self.lights.push(CollectedLight {
             entity,
-            light,
-            interpolated_position + light.offset,
-        ));
+            source: CollectedLightSource::Point {
+                light,
+                center: interpolated_position + light.offset,
+            },
+        });
+    }
+
+    /// Adds an entity-relative spotlight using its authored world-space direction.
+    pub(crate) fn collect_spot_light(
+        &mut self,
+        entity: Entity,
+        light: &'a SpotLight,
+        interpolated_position: Vec2,
+    ) {
+        self.lights.push(CollectedLight {
+            entity,
+            source: CollectedLightSource::Spot {
+                light,
+                origin: interpolated_position + light.offset,
+                direction: light.normalized_direction().unwrap_or(light.direction),
+            },
+        });
+    }
+
+    /// Adds an entity-relative area light using the entity's interpolated position.
+    pub(crate) fn collect_area_light(
+        &mut self,
+        entity: Entity,
+        light: &'a AreaLight,
+        interpolated_position: Vec2,
+    ) {
+        self.lights.push(CollectedLight {
+            entity,
+            source: CollectedLightSource::Area {
+                light,
+                center: interpolated_position + light.offset,
+            },
+        });
     }
 
     /// Adds an entity-relative Glow with its resolved visual source.
@@ -134,24 +222,31 @@ impl<'a> RoomLayerLighting<'a> {
         });
     }
 
-    /// Sorts collected emitters by their owning entity ID.
+    /// Sorts collected lights by entity ID and source kind.
     pub(crate) fn sort(&mut self) {
-        self.point_lights.sort_by_key(|light| light.0);
+        self.lights
+            .sort_by_key(|light| (light.entity, light.source.sort_order()));
         self.glows.sort_by_key(|glow| glow.entity);
     }
 }
 
+#[cfg(test)]
 pub(crate) fn point_light_affects_layer(
     light: &PointLight,
     owner_layer: RoomLayer,
     target_layer: RoomLayer,
     visible_layers: &[RoomLayer],
 ) -> bool {
-    light_scope_affects_layer(light.layer_scope, owner_layer, target_layer, visible_layers)
+    light_scope_affects_layer(
+        light.settings.layer_scope,
+        owner_layer,
+        target_layer,
+        visible_layers,
+    )
 }
 
 pub(crate) fn light_scope_affects_layer(
-    scope: PointLightLayerScope,
+    scope: LightingLayerScope,
     owner_layer: RoomLayer,
     target_layer: RoomLayer,
     visible_layers: &[RoomLayer],
@@ -161,8 +256,8 @@ pub(crate) fn light_scope_affects_layer(
     }
 
     match scope {
-        PointLightLayerScope::OwningLayer => target_layer == owner_layer,
-        PointLightLayerScope::AllVisibleLayers => true,
+        LightingLayerScope::OwningLayer => target_layer == owner_layer,
+        LightingLayerScope::AllVisibleLayers => true,
     }
 }
 
@@ -170,9 +265,9 @@ pub(crate) fn light_scope_affects_layer(
 mod tests {
     use super::{
         ambient_multiplier, point_light_affects_layer, point_light_attenuation,
-        point_light_pixel_size_in_target,
+        light_pixel_size_in_target,
     };
-    use crate::ecs::{PointLight, PointLightLayerScope};
+    use crate::ecs::{PointLight, LightingLayerScope};
     use crate::worlds::RoomLayer;
     use bishop::prelude::vec3;
 
@@ -220,7 +315,10 @@ mod tests {
         ));
 
         let cross_layer_light = PointLight {
-            layer_scope: PointLightLayerScope::AllVisibleLayers,
+            settings: crate::ecs::LightSettings {
+                layer_scope: LightingLayerScope::AllVisibleLayers,
+                ..light.settings
+            },
             ..light
         };
         assert!(point_light_affects_layer(
@@ -239,10 +337,10 @@ mod tests {
 
     #[test]
     fn pixel_light_grid_scales_with_world_to_target_zoom() {
-        assert_eq!(point_light_pixel_size_in_target(4, 0.5), 2.0);
-        assert_eq!(point_light_pixel_size_in_target(4, 1.0), 4.0);
-        assert_eq!(point_light_pixel_size_in_target(4, 2.0), 8.0);
-        assert_eq!(point_light_pixel_size_in_target(4, 0.0), 0.0);
+        assert_eq!(light_pixel_size_in_target(4, 0.5), 2.0);
+        assert_eq!(light_pixel_size_in_target(4, 1.0), 4.0);
+        assert_eq!(light_pixel_size_in_target(4, 2.0), 8.0);
+        assert_eq!(light_pixel_size_in_target(4, 0.0), 0.0);
     }
 
     #[test]

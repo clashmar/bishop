@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod aseprite;
 pub mod assets;
 pub mod audio;
 pub mod camera;

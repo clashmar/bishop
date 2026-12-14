@@ -28,6 +28,7 @@ use engine_core::ecs::components::ParticleEmitter;
 use engine_core::ecs::*;
 use engine_core::game::Game;
 use engine_core::rendering::{RenderSystem};
+use engine_core::tiles::TileRegistry;
 use engine_core::storage::editor_config::{get_room_preview, set_room_preview};
 use engine_core::worlds::*;
 use widgets::*;
@@ -62,6 +63,7 @@ pub(crate) struct RoomEditorUpdateState<'a> {
     pub(crate) room_id: RoomId,
     pub(crate) ecs: &'a mut Ecs,
     pub(crate) current_world: &'a mut World,
+    pub(crate) tile_registry: &'a TileRegistry,
     pub(crate) asset_registry: &'a mut AssetRegistry,
     pub(crate) sprite_manager: &'a mut SpriteManager,
     pub(crate) active_prefab_stamp: ActivePrefabStampState,
@@ -191,6 +193,7 @@ impl RoomEditor {
             room_id,
             ecs,
             current_world,
+            tile_registry,
             asset_registry,
             sprite_manager,
             active_prefab_stamp,
@@ -270,12 +273,12 @@ impl RoomEditor {
         match self.mode {
             RoomEditorMode::Tilemap => {
                 self.inspector.select_tilemap();
-                self.tilemap_editor.mode = self.tilemap_sub_mode;
+                self.tilemap_editor.set_mode(self.tilemap_sub_mode);
                 self.tilemap_editor.sub_mode_rect = self.sub_mode_rect;
                 self.tilemap_editor
-                    .set_selected_tile(self.inspector.selected_tile_brush());
+                    .set_selected_tile(self.inspector.tilemap.selected_brush_id());
                 self.tilemap_editor.sync_adjacent_exits(&adjacent_exits);
-                self.tilemap_editor.update(
+                let tilemap_output = self.tilemap_editor.update(
                     ctx,
                     self.inspector.is_mouse_over(ctx),
                     camera,
@@ -284,8 +287,12 @@ impl RoomEditor {
                     TilemapUpdateContext {
                         other_bounds: &other_bounds,
                         grid_size,
+                        tile_registry,
                     },
                 );
+                self.inspector
+                    .tilemap
+                    .select_picked_tile(tile_registry, tilemap_output.picked_tile_id);
             }
             RoomEditorMode::Scene => {
                 self.update_scene_mode(
@@ -445,7 +452,7 @@ impl RoomEditor {
             self.reset_scene_sub_mode();
         }
         self.tilemap_sub_mode = mode;
-        self.tilemap_editor.mode = mode;
+        self.tilemap_editor.set_mode(mode);
     }
 
     pub(crate) fn set_scene_sub_mode(&mut self, mode: RoomSceneSubMode) {
