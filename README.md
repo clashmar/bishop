@@ -2,6 +2,7 @@
 [![UnitTest](https://github.com/clashmar/bishop/actions/workflows/unit-test.yml/badge.svg)](https://github.com/clashmar/bishop/actions/workflows/unit-test.yml)
 [![MacOS](https://github.com/clashmar/bishop/actions/workflows/build-mac.yml/badge.svg)](https://github.com/clashmar/bishop/actions/workflows/build-mac.yml)
 [![Windows](https://github.com/clashmar/bishop/actions/workflows/build-windows.yml/badge.svg)](https://github.com/clashmar/bishop/actions/workflows/build-windows.yml)
+[![Web Build](https://github.com/clashmar/bishop/actions/workflows/build-web.yml/badge.svg?branch=main)](https://github.com/clashmar/bishop/actions/workflows/build-web.yml)
 
 Bishop is a simple cross-platform 2D game editor for Windows and MacOS built with Rust and Lua. 
 

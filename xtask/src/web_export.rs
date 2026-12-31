@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 
 use engine_core::constants::paths;
 use engine_core::storage::web::site_export::{INDEX_TEMPLATE_FILE, PLAYER_FONT_FILE, PLAYER_THEME_FILE, PREVIEW_SCRIPT_FILE, stage_web_site};
@@ -22,7 +22,9 @@ const WEB_PLAYER_STORE: &str = "player/save_store.mjs";
 const WEB_PLAYER_TEMPLATE: &str = "embed-example.html";
 const WEB_SHELL_INPUT: &str = "input.js";
 const WEB_SHELL_AUDIO: &str = "audio.js";
-const PLAYABLE_CXXFLAG: &str = "-fwasm-exceptions";
+const PLAYABLE_CXXFLAGS: &str = "-fwasm-exceptions -include stdlib.h";
+const PLAYER_RUSTFLAGS_ENV: &str = "CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_RUSTFLAGS";
+const PLAYER_RUSTFLAGS: &str = "-C link-arg=-sALLOW_MEMORY_GROWTH=1";
 
 mod demo_manifest;
 use demo_manifest::stage_demo_resources;
@@ -66,8 +68,7 @@ pub(super) fn export_web_game(args: &[String]) -> ExitCode {
     };
     let root = std::env::current_dir().expect("xtask must run from workspace root");
     let runtime = web_player_stage_dir(&root);
-    if !runtime.is_dir() {
-        eprintln!("prebuilt Bishop Player runtime missing at {}; run cargo xtask build-web-player-runtime first", runtime.display());
+    if !ensure_web_player_runtime(&runtime, || build_web(Export::Player)) {
         return ExitCode::FAILURE;
     }
     match stage_web_site(&resources, &runtime, &destination) {
@@ -81,6 +82,15 @@ pub(super) fn export_web_game(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn configure_player_build(build_command: &mut Command) {
+    build_command.env(LUA_WASM_CXXFLAGS, PLAYABLE_CXXFLAGS);
+    build_command.env(PLAYER_RUSTFLAGS_ENV, PLAYER_RUSTFLAGS);
+}
+
+fn ensure_web_player_runtime(runtime: &Path, build: impl FnOnce() -> ExitCode) -> bool {
+    runtime.is_dir() || (build() == ExitCode::SUCCESS && runtime.is_dir())
 }
 
 fn build_web(variant: Export) -> ExitCode {
@@ -124,7 +134,7 @@ fn build_web(variant: Export) -> ExitCode {
         Export::DemoCheckpoint => {
             build_command.args(["--features", "demo-checkpoint"]);
             build_command.arg("--target-dir").arg(web_demo_target_dir(&root));
-            build_command.env(LUA_WASM_CXXFLAGS, PLAYABLE_CXXFLAG);
+            build_command.env(LUA_WASM_CXXFLAGS, PLAYABLE_CXXFLAGS);
             (
                 web_demo_build_dir(&root),
                 web_demo_stage_dir(&root),
@@ -134,7 +144,7 @@ fn build_web(variant: Export) -> ExitCode {
         Export::Player => {
             build_command.args(["--release", "--features", "player"]);
             build_command.arg("--target-dir").arg(web_player_target_dir(&root));
-            build_command.env(LUA_WASM_CXXFLAGS, PLAYABLE_CXXFLAG);
+            configure_player_build(&mut build_command);
             (
                 web_player_build_dir(&root),
                 web_player_stage_dir(&root),

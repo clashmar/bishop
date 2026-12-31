@@ -3,39 +3,12 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::process::Command;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
-
-pub fn player_runtime_directory() -> PathBuf {
-    if let Some(path) = std::env::var_os("BISHOP_WEB_PLAYER_RUNTIME_DIR") {
-        return PathBuf::from(path);
-    }
-    let executable = std::env::current_exe().unwrap_or_default();
-    let binary_dir = executable.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let bundle = binary_dir.join("../Resources/bundle_assets/web-player");
-    for candidate in [
-        &bundle,
-        &binary_dir.join("../Resources/web-player"),
-        &binary_dir.join("web-player"),
-    ] {
-        if candidate.is_dir() {
-            return candidate.to_path_buf();
-        }
-    }
-    if cfg!(debug_assertions) {
-        if let Some(target) = binary_dir.parent() {
-            let dev = target.join("web-player-runtime");
-            if dev.is_dir() {
-                return dev;
-            }
-        }
-    }
-    bundle
-}
 
 pub struct LocalPreview {
     port: u16,

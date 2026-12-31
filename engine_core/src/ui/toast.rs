@@ -5,6 +5,7 @@ use widgets::constants::layout;
 use widgets::theme::with_theme;
 
 const PADDING: f32 = 20.0;
+const MAX_TOAST_WIDTH: f32 = 640.0;
 
 /// A simple toast that disappears after a short delay.
 pub struct Toast {
@@ -63,17 +64,33 @@ impl Toast {
 
         let display_msg = self.throb_display_msg();
         let measure_msg = self.throb_measure_msg();
-        let txt = measure_text(ctx, &measure_msg, layout::DEFAULT_FONT_SIZE_16);
-
-        // Bottom left
+        let font_size = layout::DEFAULT_FONT_SIZE_16;
+        let margin = PADDING.min(ctx.screen_width() / 2.0).min(ctx.screen_height() / 2.0);
+        let max_bg_width = (ctx.screen_width() - margin * 2.0).clamp(0.0, MAX_TOAST_WIDTH);
+        let max_bg_height = (ctx.screen_height() - margin * 2.0).max(0.0);
+        let max_text_width = (max_bg_width - PADDING * 2.0).max(1.0);
+        let mut lines = wrap_text(ctx, &display_msg, max_text_width, font_size);
+        let measure_lines = wrap_text(ctx, &measure_msg, max_text_width, font_size);
+        let line_dims = measure_text(ctx, "Ag", font_size);
+        let line_height = line_dims.height.max(font_size);
+        let max_lines = ((max_bg_height - PADDING).max(line_height) / line_height).floor() as usize;
+        truncate_lines(ctx, &mut lines, max_lines.max(1), max_text_width, font_size);
+        let text_width = lines
+            .iter()
+            .chain(measure_lines.iter())
+            .map(|line| measure_text(ctx, line, font_size).width)
+            .fold(0.0_f32, f32::max)
+            .min(max_text_width);
+        let text_height = line_height * lines.len() as f32;
+        let bg_width = (text_width + PADDING * 2.0).min(max_bg_width);
+        let bg_height = (text_height + PADDING).min(max_bg_height);
         let bg_rect = Rect::new(
-            PADDING,
-            ctx.screen_height() - PADDING - (txt.height + PADDING),
-            txt.width + PADDING * 2.0,
-            txt.height + PADDING,
+            margin,
+            ctx.screen_height() - margin - bg_height,
+            bg_width,
+            bg_height,
         );
 
-        // Background
         ctx.draw_rectangle(
             bg_rect.x,
             bg_rect.y,
@@ -82,15 +99,19 @@ impl Toast {
             with_theme(|t| t.overlay.with_alpha(0.7)),
         );
 
-        // Text
-        draw_text_ui(
-            ctx,
-            &display_msg,
-            bg_rect.x + PADDING,
-            bg_rect.y + (bg_rect.h - txt.height) / 2.0 + txt.offset_y,
-            layout::DEFAULT_FONT_SIZE_16,
-            with_theme(|t| t.text),
-        );
+        for (index, line) in lines.iter().enumerate() {
+            let line_dims = measure_text(ctx, line, font_size);
+            draw_text_ui(
+                ctx,
+                line,
+                bg_rect.x + PADDING,
+                bg_rect.y + (bg_rect.h - text_height) / 2.0
+                    + index as f32 * line_height
+                    + line_dims.offset_y,
+                font_size,
+                with_theme(|t| t.text),
+            );
+        }
     }
 
     /// Returns the text to draw, including the throb dot suffix if applicable.
@@ -110,6 +131,70 @@ impl Toast {
         } else {
             self.msg.clone()
         }
+    }
+}
+
+fn wrap_text<C: BishopContext>(ctx: &C, text: &str, max_width: f32, font_size: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current_line = String::new();
+
+    for word in text.split_whitespace() {
+        let candidate = if current_line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{current_line} {word}")
+        };
+        if !current_line.is_empty() {
+            if measure_text(ctx, &candidate, font_size).width > max_width {
+                lines.push(std::mem::take(&mut current_line));
+            } else {
+                current_line.push(' ');
+            }
+        }
+        for character in word.chars() {
+            let candidate = format!("{current_line}{character}");
+            if !current_line.is_empty()
+                && measure_text(ctx, &candidate, font_size).width > max_width
+            {
+                lines.push(std::mem::take(&mut current_line));
+            }
+            current_line.push(character);
+        }
+    }
+
+    if !current_line.is_empty() {
+        lines.push(current_line);
+    }
+    if lines.is_empty() && !text.is_empty() {
+        lines.push(text.to_owned());
+    }
+    lines
+}
+
+fn truncate_lines<C: BishopContext>(
+    ctx: &C,
+    lines: &mut Vec<String>,
+    max_lines: usize,
+    max_width: f32,
+    font_size: f32,
+) {
+    if lines.len() <= max_lines {
+        return;
+    }
+    lines.truncate(max_lines);
+    if let Some(last_line) = lines.last_mut() {
+        *last_line = truncate_line(ctx, last_line, max_width, font_size);
+    }
+}
+
+fn truncate_line<C: BishopContext>(ctx: &C, line: &str, max_width: f32, font_size: f32) -> String {
+    let mut truncated = line.to_owned();
+    loop {
+        let candidate = format!("{truncated}…");
+        if measure_text(ctx, &candidate, font_size).width <= max_width || truncated.is_empty() {
+            return candidate;
+        }
+        truncated.pop();
     }
 }
 
@@ -142,6 +227,55 @@ mod tests {
         assert_eq!(text_call.color, Color::WHITE);
         assert!((text_call.x - (bg.x + PADDING)).abs() < f32::EPSILON);
         assert!((text_call.y - expected_baseline_y).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn long_toast_wraps_and_stays_inside_screen_bounds() {
+        let mut ctx = WidgetTestContext::new();
+        ctx.screen_width = 220.0;
+        ctx.screen_height = 180.0;
+        let mut toast = Toast::new(
+            "Web player runtime build failed because many diagnostic details were returned",
+            5.0,
+        );
+
+        toast.update(&mut ctx);
+
+        let bg = ctx.rect_calls[0];
+        assert!(bg.x >= 0.0);
+        assert!(bg.y >= 0.0);
+        assert!(bg.x + bg.w <= ctx.screen_width);
+        assert!(bg.y + bg.h <= ctx.screen_height);
+        assert!(ctx.draw_text_calls.len() > 1);
+        let rendered_text = ctx
+            .draw_text_calls
+            .iter()
+            .map(|call| call.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(
+            rendered_text,
+            "Web player runtime build failed because many diagnostic details were returned"
+        );
+    }
+
+    #[test]
+    fn tall_toast_truncates_lines_to_fit_screen() {
+        let mut ctx = WidgetTestContext::new();
+        ctx.screen_width = 220.0;
+        ctx.screen_height = 70.0;
+        let mut toast = Toast::new("A very long toast message that needs many lines", 5.0);
+
+        toast.update(&mut ctx);
+
+        let bg = ctx.rect_calls[0];
+        assert!(bg.y >= 0.0);
+        assert!(bg.y + bg.h <= ctx.screen_height);
+        assert_eq!(ctx.draw_text_calls.len(), 1);
+        assert!(ctx
+            .draw_text_calls
+            .last()
+            .is_some_and(|call| call.text.ends_with('…')));
     }
 
     #[test]

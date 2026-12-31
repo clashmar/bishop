@@ -10,6 +10,7 @@ mod params;
 
 pub use dimensions::*;
 pub use params::*;
+#[cfg(any(feature = "wgpu", all(feature = "web-gl", target_os = "emscripten")))]
 pub(crate) use params::raster_scale_for_camera;
 
 use crate::types::Color;

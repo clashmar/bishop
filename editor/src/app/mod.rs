@@ -86,6 +86,7 @@ pub struct Editor {
     pub toast: Option<Toast>,
     pub playtest_process: Option<PlaytestProcess>,
     pub pending_playtest_build: Option<BackgroundTask<Result<(PathBuf, PathBuf), String>>>,
+    pub pending_web_export: Option<BackgroundTask<Result<PathBuf, String>>>,
     pub grid_renderer: Option<GridRenderer>,
     pub audio_manager: AudioManager,
     pub(crate) request_event_tags_refresh: bool,
@@ -121,6 +122,7 @@ impl Default for Editor {
             toast: None,
             playtest_process: None,
             pending_playtest_build: None,
+            pending_web_export: None,
             grid_renderer: None,
             audio_manager: default_audio_manager(),
             request_event_tags_refresh: false,
@@ -180,6 +182,8 @@ impl Editor {
                 self.playtest_process = None;
             }
         }
+
+        self.poll_web_export(ctx);
 
         if let Some(ref mut build_task) = self.pending_playtest_build {
             if let Some(result) = build_task.poll() {

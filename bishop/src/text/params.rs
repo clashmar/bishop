@@ -34,10 +34,12 @@ impl Default for TextParams {
     }
 }
 
+#[cfg(any(test, feature = "wgpu", all(feature = "web-gl", target_os = "emscripten")))]
 pub(crate) fn raster_scale_for_view(display_scale: f32, zoom_x: f32, zoom_y: f32) -> f32 {
     (display_scale.max(0.01) * zoom_x.abs().max(zoom_y.abs()).max(0.01)).max(0.01)
 }
 
+#[cfg(any(test, feature = "wgpu", all(feature = "web-gl", target_os = "emscripten")))]
 pub(crate) fn raster_scale_for_camera(
     display_scale: f32,
     viewport_width: f32,

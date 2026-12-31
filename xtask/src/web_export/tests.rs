@@ -25,6 +25,51 @@ fn second_authored_game_has_its_own_player_world_title_and_script() -> Result<()
 }
 
 #[test]
+fn web_export_builds_missing_player_runtime() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let runtime = temp.path().join("web-player-runtime");
+    let invoked = std::cell::Cell::new(false);
+
+    assert!(super::ensure_web_player_runtime(&runtime, || {
+        invoked.set(true);
+        std::fs::create_dir(&runtime).expect("create staged runtime");
+        std::process::ExitCode::SUCCESS
+    }));
+    assert!(invoked.get());
+    assert!(runtime.is_dir());
+    Ok(())
+}
+
+#[test]
+fn web_export_reuses_existing_player_runtime() -> std::io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let runtime = temp.path().join("web-player-runtime");
+    std::fs::create_dir(&runtime)?;
+
+    assert!(super::ensure_web_player_runtime(&runtime, || {
+        panic!("existing player runtime should not trigger a build");
+    }));
+    Ok(())
+}
+
+#[test]
+fn playable_wasm_cxx_flags_include_standard_library_declarations() {
+    let flags = super::PLAYABLE_CXXFLAGS.split_whitespace().collect::<Vec<_>>();
+    assert!(flags.windows(2).any(|pair| pair == ["-include", "stdlib.h"]));
+}
+
+#[test]
+fn web_player_build_enables_wasm_memory_growth() {
+    let mut command = std::process::Command::new("cargo");
+    super::configure_player_build(&mut command);
+    let flags = command.get_envs()
+        .find(|(key, _)| *key == std::ffi::OsStr::new(super::PLAYER_RUSTFLAGS_ENV))
+        .and_then(|(_, value)| value)
+        .expect("player build linker flags");
+    assert_eq!(flags.to_str(), Some(super::PLAYER_RUSTFLAGS));
+}
+
+#[test]
 fn web_player_build_uses_an_independent_release_artifact() {
     let root = Path::new("/test/workspace");
     assert_eq!(super::web_player_build_dir(root), root.join("target/web-player-build")
