@@ -225,6 +225,7 @@ test('browser autosave persists through Quit to title and Load Latest after relo
   url.searchParams.set('game', `../games/${encodeURIComponent(gameName)}/manifest.ron`);
   chrome = spawn(chromeBinary, [
     '--headless=new', '--no-first-run', '--disable-extensions', '--no-default-browser-check',
+    '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
     '--remote-allow-origins=*', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--window-size=1100,850', url.href,
   ], { stdio: 'ignore' });

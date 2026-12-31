@@ -44,9 +44,7 @@ pub struct PendingExport {
 /// Returns the package path replaced by the selected export target.
 pub fn export_target_path_for(dest_root: &Path, game: &Game, target: ExportTarget) -> io::Result<PathBuf> {
     match target {
-        ExportTarget::Web => checked_game_directory(&game.name)
-            .map(|name| dest_root.join(format!("{name} Web Export")))
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error)),
+        ExportTarget::Web => web_export_target_path(dest_root, &game.name),
         ExportTarget::NativeHost => Ok(export_target_path(dest_root, game)),
     }
 }
@@ -62,7 +60,50 @@ pub fn export_game_for_target(
     overwrite: bool,
 ) -> io::Result<PathBuf> {
     let destination = export_target_path_for(dest_root, game, target)?;
-    let previous = match fs::symlink_metadata(&destination) {
+    export_package(dest_root, &destination, overwrite, |staged_package| {
+        match target {
+            ExportTarget::Web => {
+                stage_web_site(resources, runtime, staged_package).map_err(io::Error::other)?;
+                Ok(staged_package.to_path_buf())
+            }
+            ExportTarget::NativeHost => {
+                let staging_root = staged_package.parent().ok_or_else(|| {
+                    io::Error::other("staged export package has no parent directory")
+                })?;
+                export_game(staging_root, game)
+            }
+        }
+    })
+}
+
+/// Exports a Web game using its name without requiring the full editor game state.
+pub fn export_web_game_for_target(
+    dest_root: &Path,
+    resources: &Path,
+    runtime: &Path,
+    game_name: &str,
+    overwrite: bool,
+) -> io::Result<PathBuf> {
+    let destination = web_export_target_path(dest_root, game_name)?;
+    export_package(dest_root, &destination, overwrite, |staged_package| {
+        stage_web_site(resources, runtime, staged_package).map_err(io::Error::other)?;
+        Ok(staged_package.to_path_buf())
+    })
+}
+
+fn web_export_target_path(dest_root: &Path, game_name: &str) -> io::Result<PathBuf> {
+    let game_directory = checked_game_directory(game_name)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    Ok(dest_root.join(format!("{game_directory} Web Export")))
+}
+
+fn export_package(
+    dest_root: &Path,
+    destination: &Path,
+    overwrite: bool,
+    stage: impl FnOnce(&Path) -> io::Result<PathBuf>,
+) -> io::Result<PathBuf> {
+    let previous = match fs::symlink_metadata(destination) {
         Ok(metadata) => Some(metadata),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
@@ -82,17 +123,14 @@ pub fn export_game_for_target(
     let staging_root = dest_root.join(format!(".bishop-export-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&staging_root)?;
     let _cleanup = StagingGuard(staging_root.clone());
-    let staged_package = export_target_path_for(&staging_root, game, target)?;
-    let staged_output = match target {
-        ExportTarget::Web => {
-            stage_web_site(resources, runtime, &staged_package).map_err(io::Error::other)?;
-            staged_package.clone()
-        }
-        ExportTarget::NativeHost => export_game(&staging_root, game)?,
-    };
+    let package_name = destination.file_name().ok_or_else(|| {
+        io::Error::other("export destination has no name")
+    })?;
+    let staged_package = staging_root.join(package_name);
+    let staged_output = stage(&staged_package)?;
     let output = match staged_output.strip_prefix(&staged_package) {
         Ok(relative) if !relative.as_os_str().is_empty() => destination.join(relative),
-        _ => destination.clone(),
+        _ => destination.to_path_buf(),
     };
 
     if previous.is_some() {
@@ -101,16 +139,16 @@ pub fn export_game_for_target(
             return Err(io::Error::new(io::ErrorKind::AlreadyExists,
                 format!("backup destination already exists: {}", backup.display())));
         }
-        fs::rename(&destination, &backup)?;
-        if let Err(error) = fs::rename(&staged_package, &destination) {
-            fs::rename(&backup, &destination).map_err(|rollback| io::Error::other(
+        fs::rename(destination, &backup)?;
+        if let Err(error) = fs::rename(&staged_package, destination) {
+            fs::rename(&backup, destination).map_err(|rollback| io::Error::other(
                 format!("{error}; could not restore previous export: {rollback}")
             ))?;
             return Err(error);
         }
         fs::remove_dir_all(&backup)?;
     } else {
-        fs::rename(&staged_package, &destination)?;
+        fs::rename(&staged_package, destination)?;
     }
     Ok(output)
 }
@@ -159,8 +197,14 @@ mod tests {
         let target = export_target_path_for(output.path(), &game, ExportTarget::Web).unwrap();
         assert_eq!(target, output.path().join("Second Game Web Export"));
 
-        let path = export_game_for_target(output.path(), resources.path(), runtime.path(), &game,
-                                          ExportTarget::Web, false).unwrap();
+        let path = export_web_game_for_target(
+            output.path(),
+            resources.path(),
+            runtime.path(),
+            &game.name,
+            false,
+        )
+        .unwrap();
         assert_eq!(path, target);
         assert_eq!(fs::read(target.join("games/Second Game/game.ron")).unwrap(),
                    fs::read(resources.path().join("game.ron")).unwrap());

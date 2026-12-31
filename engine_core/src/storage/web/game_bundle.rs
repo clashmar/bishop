@@ -10,7 +10,7 @@ pub const WEB_GAME_MANIFEST_FILE: &str = "manifest.ron";
 /// Maximum number of eager-prefetched authored files in one player bundle.
 pub const MAX_WEB_GAME_FILES: usize = 1024;
 /// Maximum number of declared authored resource bytes in one player bundle.
-pub const MAX_WEB_GAME_BYTES: usize = 32 * 1024 * 1024;
+pub const MAX_WEB_GAME_BYTES: usize = 128 * 1024 * 1024;
 
 /// Describes authored Resources compatible with this browser player.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +47,7 @@ impl WebGameBundle {
             "web game bundle declared byte count overflows"))?;
         if bytes > MAX_WEB_GAME_BYTES {
             return Err(io::Error::new(ErrorKind::InvalidData,
-                "web game bundle exceeds 32 MiB of declared game bytes"));
+                "web game bundle exceeds 128 MiB of declared game bytes"));
         }
         Ok(())
     }
@@ -55,7 +55,7 @@ impl WebGameBundle {
 
 #[cfg(test)]
 mod tests {
-    use super::{WebGameBundle, WEB_GAME_BUNDLE_VERSION};
+    use super::{MAX_WEB_GAME_BYTES, WebGameBundle, WEB_GAME_BUNDLE_VERSION};
     use crate::constants::paths;
     use crate::storage::{ResourceEntry, ResourceKey, ResourceManifest};
 
@@ -112,11 +112,19 @@ mod tests {
     }
 
     #[test]
-    fn bundle_when_more_than_32_mib_of_resources_rejects_export() {
+    fn bundle_when_69_mib_of_resources_are_declared_accepts_export() {
         let mut game = entry(paths::GAME_RON);
-        game.byte_len = 32 * 1024 * 1024 + 1;
+        game.byte_len = 69 * 1024 * 1024;
+
+        bundle(vec![game]).validate().unwrap();
+    }
+
+    #[test]
+    fn bundle_when_declared_resources_exceed_the_limit_rejects_export() {
+        let mut game = entry(paths::GAME_RON);
+        game.byte_len = MAX_WEB_GAME_BYTES + 1;
         let error = bundle(vec![game]).validate().unwrap_err();
-        assert!(error.to_string().contains("32 MiB"), "{error}");
+        assert!(error.to_string().contains("128 MiB"), "{error}");
     }
 
     #[test]

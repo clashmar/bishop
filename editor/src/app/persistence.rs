@@ -4,18 +4,26 @@ use crate::gui::modals::export_overwrite::{stage_export_overwrite_message, Expor
 use crate::gui::modals::export_result::ExportResultModal;
 use crate::gui::modals::unsaved_exit::UnsavedExitModal;
 use crate::gui::modals::ModalHandler;
+use crate::editor_global::push_throbbing_toast;
 use crate::prefab::reconcile_recent_prefab_ids;
 use crate::prefab::palette::{PrefabPaletteState, PREFAB_PALETTE_RECENT_CAP};
 use crate::storage::game_io::save_game;
 use crate::storage::menus::{load_menus, save_menu};
 use crate::storage::prefab_palettes::{load_prefab_palette_state, save_prefab_palette_state};
-use crate::storage::export_dispatch::{export_game_for_target, export_target_path_for, ExportTarget, PendingExport};
+use crate::storage::export_dispatch::{
+    export_game_for_target, export_target_path_for, export_web_game_for_target, ExportTarget,
+    PendingExport,
+};
+use crate::storage::web_player_runtime::{
+    ensure_player_runtime_directory, player_runtime_directory,
+};
 use crate::storage::web_preview::{open_browser, open_folder, LocalPreview};
 use bishop::prelude::*;
 use engine_core::ecs::*;
 use engine_core::logging::{omni_error};
 use engine_core::menu::MenuTemplate;
 use engine_core::storage::resources_folder_current;
+use engine_core::task::BackgroundTask;
 use engine_core::ui::{Toast};
 use std::path::{Path, PathBuf};
 use std::io;
@@ -218,26 +226,80 @@ impl Editor {
         Ok(resources_folder_current())
     }
 
-    pub(crate) fn finish_export(&mut self, ctx: &WgpuContext, dest_root: &Path, target: ExportTarget, overwrite: bool) {
-        let result = self.save_export_snapshot().and_then(|resources| {
-            let runtime = crate::storage::web_preview::player_runtime_directory();
-            export_game_for_target(dest_root, &resources, &runtime, &self.game, target, overwrite)
+    pub(crate) fn finish_export(
+        &mut self,
+        _ctx: &WgpuContext,
+        dest_root: &Path,
+        target: ExportTarget,
+        overwrite: bool,
+    ) {
+        if target == ExportTarget::Web && self.pending_web_export.is_some() {
+            self.toast = Some(Toast::new("A Web export is already in progress.", 4.0));
+            return;
+        }
+        let resources = match self.save_export_snapshot() {
+            Ok(resources) => resources,
+            Err(error) => {
+                self.report_export_failure(error);
+                return;
+            }
+        };
+        if target == ExportTarget::Web {
+            let dest_root = dest_root.to_path_buf();
+            let game_name = self.game.name.clone();
+            self.pending_web_export = Some(BackgroundTask::spawn(move || {
+                let runtime = ensure_player_runtime_directory().map_err(|error| {
+                    format!("Could not prepare Web player runtime: {error}")
+                })?;
+                export_web_game_for_target(
+                    &dest_root,
+                    &resources,
+                    &runtime,
+                    &game_name,
+                    overwrite,
+                )
                 .map_err(|error| format!("Could not export: {error}"))
-        });
+            }));
+            push_throbbing_toast("Preparing Web export");
+            return;
+        }
+
+        let runtime = player_runtime_directory();
+        match export_game_for_target(
+            dest_root,
+            &resources,
+            &runtime,
+            &self.game,
+            target,
+            overwrite,
+        ) {
+            Ok(path) => self.toast = Some(Toast::new(format!("Exported to: {}", path.display()), 2.5)),
+            Err(error) => self.report_export_failure(format!("Could not export: {error}")),
+        }
+    }
+
+    pub(crate) fn poll_web_export(&mut self, ctx: &WgpuContext) {
+        let Some(task) = self.pending_web_export.as_mut() else {
+            return;
+        };
+        let Some(result) = task.poll() else {
+            return;
+        };
+        self.pending_web_export = None;
         match result {
             Ok(path) => {
                 self.toast = Some(Toast::new(format!("Exported to: {}", path.display()), 2.5));
-                if target == ExportTarget::Web {
-                    self.web_preview = None;
-                    self.last_web_export = Some(path);
-                    ExportResultModal.open(self, ctx);
-                }
+                self.web_preview = None;
+                self.last_web_export = Some(path);
+                ExportResultModal.open(self, ctx);
             }
-            Err(error) => {
-                omni_error!("Export failed: {error}");
-                self.toast = Some(Toast::new(format!("Export failed: {error}"), 4.0));
-            }
+            Err(error) => self.report_export_failure(error),
         }
+    }
+
+    fn report_export_failure(&mut self, error: String) {
+        omni_error!("Export failed: {error}");
+        self.toast = Some(Toast::new(format!("Export failed: {error}"), 4.0));
     }
 
     pub(crate) fn pick_existing_web_export(&mut self) {

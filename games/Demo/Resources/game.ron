@@ -16,37 +16,17 @@
                     source: Key(Q),
                 ),
             ],
+            "interact": [
+                (
+                    source: Key(I),
+                ),
+            ],
             "jump": [
                 (
                     source: Key(Space),
                 ),
                 (
                     source: GamepadButton(South),
-                ),
-            ],
-            "interact": [
-                (
-                    source: Key(I),
-                ),
-            ],
-            "move_right": [
-                (
-                    source: Key(Right),
-                ),
-                (
-                    source: GamepadAxis(
-                        axis: LeftX,
-                        direction: Positive,
-                        threshold: 0.5,
-                    ),
-                ),
-            ],
-            "run": [
-                (
-                    source: Key(LeftShift),
-                ),
-                (
-                    source: GamepadButton(LeftTrigger),
                 ),
             ],
             "move_left": [
@@ -61,12 +41,32 @@
                     ),
                 ),
             ],
+            "move_right": [
+                (
+                    source: Key(Right),
+                ),
+                (
+                    source: GamepadAxis(
+                        axis: LeftX,
+                        direction: Positive,
+                        threshold: 0.5,
+                    ),
+                ),
+            ],
             "pause": [
                 (
                     source: Key(M),
                 ),
                 (
                     source: GamepadButton(Start),
+                ),
+            ],
+            "run": [
+                (
+                    source: Key(LeftShift),
+                ),
+                (
+                    source: GamepadButton(LeftTrigger),
                 ),
             ],
         },

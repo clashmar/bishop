@@ -206,10 +206,12 @@ fn file_metadata(path: &Path) -> Result<fs::Metadata, String> {
 mod tests {
     use super::{collect_game_resources, portable_extension};
     use crate::constants::{extensions, paths};
+    use crate::ecs::SoundId;
     use crate::game::Game;
+    use crate::storage::resource_manifest::ResourceKey;
     use crate::storage::save_game_to_folder;
     use bishop::text::FontId;
-    use std::fs;
+    use std::fs::{self, File};
     use std::path::Path;
     use tempfile::tempdir;
 
@@ -217,6 +219,37 @@ mod tests {
     fn portable_extension_when_font_file_uses_supported_extension_returns_true() {
         assert!(portable_extension(Path::new(&format!("body.{}", extensions::TTF))));
         assert!(portable_extension(Path::new(&format!("display.{}", extensions::OTF))));
+    }
+
+    #[test]
+    fn collect_game_resources_when_unregistered_audio_is_large_includes_it() {
+        let root = tempdir().unwrap();
+        let sound_path = Path::new(paths::SFX_FOLDER).join("registered.wav");
+        let unused_path = Path::new(paths::AUDIO_FOLDER)
+            .join(paths::MUSIC_FOLDER)
+            .join("unused.wav");
+        let mut game = Game::with_name("audio_export");
+        game.asset_registry
+            .register_asset_relative_path(SoundId(1), &sound_path)
+            .unwrap();
+        save_game_to_folder(&game, root.path()).unwrap();
+        let registered_file = root.path().join(paths::AUDIO_FOLDER).join(&sound_path);
+        fs::create_dir_all(registered_file.parent().unwrap()).unwrap();
+        fs::write(&registered_file, b"registered sound").unwrap();
+        let unused_file = root.path().join(&unused_path);
+        fs::create_dir_all(unused_file.parent().unwrap()).unwrap();
+        File::create(&unused_file)
+            .unwrap()
+            .set_len(69 * 1024 * 1024)
+            .unwrap();
+
+        let manifest = collect_game_resources(root.path()).unwrap();
+        let registered_path = Path::new(paths::AUDIO_FOLDER).join(&sound_path);
+        let registered_key = ResourceKey::from_native(&registered_path).unwrap();
+        let unused_key = ResourceKey::from_native(&unused_path).unwrap();
+
+        assert!(manifest.files.iter().any(|entry| entry.path == registered_key));
+        assert!(manifest.files.iter().any(|entry| entry.path == unused_key));
     }
 
     #[test]
