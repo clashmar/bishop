@@ -146,7 +146,7 @@ fn runtime_build_command(activation_script: Option<&Path>) -> Command {
                 script.display()
             ));
         } else {
-            command.args(["/C", cargo_command]);
+            command.args(["/C", &cargo_command]);
         }
         command
     }
