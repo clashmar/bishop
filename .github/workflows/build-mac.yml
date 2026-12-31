@@ -24,17 +24,17 @@ jobs:
           target: ${{ env.MAC_TARGET }}
           override: true
 
-      - name: Set up Emscripten
-        uses: mymindstorm/setup-emsdk@v14
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@v2
         with:
-          version: '6.0.13'
-
-      - name: Install WebAssembly target
-        run: rustup target add wasm32-unknown-emscripten
+          key: ${{ matrix.target }}
 
       - name: Install cargo-make
-        run: cargo install cargo-make
+        uses: taiki-e/install-action@v2.91.14
+        with:
+          tool: cargo-make@0.38.2
+          fallback: none
 
-      - name: Run macOS Build
+      - name: Build macOS Release Editor
         working-directory: ./editor
-        run: cargo make release-editor-mac
+        run: cargo make build-editor-mac

@@ -19,24 +19,17 @@ jobs:
           target: x86_64-pc-windows-msvc
           override: true
 
-      - name: Set up Emscripten
-        uses: mymindstorm/setup-emsdk@v14
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@v2
         with:
-          version: '6.0.13'
-
-      - name: Install WebAssembly target
-        run: rustup target add wasm32-unknown-emscripten
+          key: x86_64-pc-windows-msvc
 
       - name: Install cargo-make
-        run: cargo install cargo-make
+        uses: taiki-e/install-action@v2.91.14
+        with:
+          tool: cargo-make@0.38.2
+          fallback: none
 
-      - name: Run Windows Build
+      - name: Build Windows Release Editor
         working-directory: ./editor
-        env:
-          CC_wasm32_unknown_emscripten: emcc
-          CXX_wasm32_unknown_emscripten: em++
-          AR_wasm32_unknown_emscripten: emar
-          RANLIB_wasm32_unknown_emscripten: emranlib
-        run: |
-          $env:CARGO_TARGET_WASM32_UNKNOWN_EMSCRIPTEN_LINKER = Join-Path $env:EMSDK "upstream\emscripten\emcc.exe"
-          cargo make release-editor-windows
+        run: cargo make build-editor-windows
